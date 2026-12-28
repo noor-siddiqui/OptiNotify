@@ -1,7 +1,7 @@
 # OptiNotify v1.0 — Design Document
 
 **Date:** 2026-12-28  
-**Status:** Draft (Pending Approval)  
+**Status:** Approved  
 **Target Path:** `/home/noor-siddiqui/Lerd/nok/wp-content/plugins/optinotify/`  
 **Repository:** `https://github.com/noor-siddiqui/OptiNotify` (`main` branch)  
 **License:** GPL-2.0-or-later  
