@@ -15,9 +15,10 @@ final class CryptoTest extends TestCase {
 
 	protected function setUp(): void {
 		parent::setUp();
-		$GLOBALS['optinotify_test_options']          = array();
-		$GLOBALS['optinotify_test_option_autoloads'] = array();
-		$GLOBALS['optinotify_test_transients']       = array();
+		$GLOBALS['optinotify_test_options']             = array();
+		$GLOBALS['optinotify_test_option_autoloads']    = array();
+		$GLOBALS['optinotify_test_fail_update_options'] = array();
+		$GLOBALS['optinotify_test_transients']          = array();
 	}
 
 	public function test_encrypt_decrypt_roundtrip_sodium_and_openssl_fallback(): void {
@@ -147,5 +148,38 @@ final class CryptoTest extends TestCase {
 				unlink( $temp_file );
 			}
 		}
+	}
+
+	public function test_save_service_account_returns_wp_error_when_update_option_fails(): void {
+		$GLOBALS['optinotify_test_fail_update_options'] = array( 'optinotify_fcm_credentials' );
+
+		$account = array(
+			'project_id'   => 'fail-db-project',
+			'client_email' => 'fail@fail-db-project.iam.gserviceaccount.com',
+			'private_key'  => "-----BEGIN PRIVATE KEY-----\nFAILKEY\n-----END PRIVATE KEY-----\n",
+		);
+
+		$result = \OptiNotify\Crypto::save_service_account( (string) wp_json_encode( $account ) );
+
+		$this->assertTrue( is_wp_error( $result ) );
+		$this->assertSame( 'optinotify_credential_save_failed', $result->get_error_code() );
+		$this->assertSame( 'none', \OptiNotify\Crypto::get_credential_source() );
+	}
+
+	#[RunInSeparateProcess]
+	#[PreserveGlobalState( false )]
+	public function test_multiline_base64_constant_decodes_cleanly(): void {
+		$account = array(
+			'project_id'   => 'multiline-b64-project',
+			'client_email' => 'multiline@multiline-b64-project.iam.gserviceaccount.com',
+			'private_key'  => "-----BEGIN PRIVATE KEY-----\nMULTILINEKEYWITHENOUGHLENGTHTOWRAP76CHARS\n-----END PRIVATE KEY-----\n",
+		);
+
+		// Simulate standard 76-char line-wrapped `base64` CLI output with leading/trailing whitespace.
+		$wrapped = "  \n" . chunk_split( base64_encode( (string) wp_json_encode( $account ) ), 76, "\n" ) . "  ";
+		define( 'OPTINOTIFY_FCM_JSON_BASE64', $wrapped );
+
+		$this->assertSame( 'constant_base64', \OptiNotify\Crypto::get_credential_source() );
+		$this->assertSame( $account, \OptiNotify\Crypto::get_service_account() );
 	}
 }

@@ -316,8 +316,16 @@ final class Crypto {
 		}
 
 		if ( 'constant_base64' === $source ) {
+			$encoded_b64 = preg_replace( '/\s+/', '', (string) OPTINOTIFY_FCM_JSON_BASE64 );
+			if ( ! is_string( $encoded_b64 ) || '' === $encoded_b64 ) {
+				return new \WP_Error(
+					'optinotify_credential_invalid_base64',
+					__( 'OPTINOTIFY_FCM_JSON_BASE64 is not valid base64.', 'optinotify' )
+				);
+			}
+
 			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Decoding base64-encoded service account JSON constant.
-			$raw_json = base64_decode( trim( (string) OPTINOTIFY_FCM_JSON_BASE64 ), true );
+			$raw_json = base64_decode( $encoded_b64, true );
 			if ( false === $raw_json ) {
 				return new \WP_Error(
 					'optinotify_credential_invalid_base64',
@@ -370,7 +378,13 @@ final class Crypto {
 			return $encrypted;
 		}
 
-		update_option( self::CREDENTIAL_OPTION, $encrypted, false );
+		$updated = update_option( self::CREDENTIAL_OPTION, $encrypted, false );
+		if ( ! $updated ) {
+			return new \WP_Error(
+				'optinotify_credential_save_failed',
+				__( 'Failed to save Firebase Service Account credentials to the database.', 'optinotify' )
+			);
+		}
 
 		return true;
 	}

@@ -96,9 +96,10 @@ spl_autoload_register(
 	}
 );
 
-$GLOBALS['optinotify_test_options']          = array();
-$GLOBALS['optinotify_test_option_autoloads'] = array();
-$GLOBALS['optinotify_test_transients']       = array();
+$GLOBALS['optinotify_test_options']             = array();
+$GLOBALS['optinotify_test_option_autoloads']    = array();
+$GLOBALS['optinotify_test_fail_update_options'] = array();
+$GLOBALS['optinotify_test_transients']          = array();
 $GLOBALS['optinotify_test_hooks']           = array();
 $GLOBALS['optinotify_test_unscheduled']     = array();
 $GLOBALS['optinotify_test_rewrite_flushed'] = false;
@@ -221,6 +222,9 @@ if ( ! function_exists( 'get_option' ) ) {
 
 if ( ! function_exists( 'update_option' ) ) {
 	function update_option( string $option, mixed $value, bool|string|null $autoload = null ): bool {
+		if ( in_array( $option, $GLOBALS['optinotify_test_fail_update_options'] ?? array(), true ) ) {
+			return false;
+		}
 		$GLOBALS['optinotify_test_options'][ $option ]          = $value;
 		$GLOBALS['optinotify_test_option_autoloads'][ $option ] = $autoload;
 		return true;
