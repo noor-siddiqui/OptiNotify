@@ -322,7 +322,8 @@ final class REST_API {
 			return false;
 		}
 
-		$key = 'optinotify_rl_' . substr( hash( 'sha256', $bucket . '|' . $ip ), 0, 32 );
+		$window = (int) floor( time() / self::RATE_LIMIT_TTL );
+		$key    = 'optinotify_rl_' . substr( hash( 'sha256', $bucket . '|' . $ip ), 0, 24 ) . '_' . $window;
 
 		$use_object_cache = function_exists( 'wp_using_ext_object_cache' ) && wp_using_ext_object_cache();
 
@@ -572,13 +573,17 @@ final class REST_API {
 			}
 
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table upsert.
-			$wpdb->update(
+			$updated = $wpdb->update(
 				$table,
 				$update_data,
 				array( 'id' => $subscriber_id ),
 				$update_format,
 				array( '%d' )
 			);
+
+			if ( false === $updated ) {
+				return self::db_error( __( 'Failed to update subscriber record.', 'optinotify' ) );
+			}
 
 			return new \WP_REST_Response(
 				array(
@@ -611,11 +616,7 @@ final class REST_API {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Custom plugin table insert.
 		$inserted = $wpdb->insert( $table, $insert_data, $insert_format );
 		if ( false === $inserted ) {
-			return new \WP_Error(
-				'optinotify_db_error',
-				__( 'Failed to save subscriber record.', 'optinotify' ),
-				array( 'status' => 500 )
-			);
+			return self::db_error( __( 'Failed to save subscriber record.', 'optinotify' ) );
 		}
 
 		return new \WP_REST_Response(
@@ -669,7 +670,7 @@ final class REST_API {
 		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table update.
-		$wpdb->update(
+		$updated = $wpdb->update(
 			$table,
 			array(
 				'status'       => 'unsubscribed',
@@ -679,6 +680,10 @@ final class REST_API {
 			array( '%s', '%s' ),
 			array( '%d' )
 		);
+
+		if ( false === $updated ) {
+			return self::db_error( __( 'Failed to update subscriber status.', 'optinotify' ) );
+		}
 
 		return new \WP_REST_Response(
 			array(
@@ -745,7 +750,7 @@ final class REST_API {
 		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table update.
-		$wpdb->update(
+		$updated = $wpdb->update(
 			$table,
 			array(
 				'topics'       => $topics_json,
@@ -755,6 +760,10 @@ final class REST_API {
 			array( '%s', '%s' ),
 			array( '%d' )
 		);
+
+		if ( false === $updated ) {
+			return self::db_error( __( 'Failed to update subscriber preferences.', 'optinotify' ) );
+		}
 
 		return new \WP_REST_Response(
 			array(
@@ -802,7 +811,7 @@ final class REST_API {
 		$campaigns_table = $wpdb->prefix . 'optinotify_campaigns';
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Custom plugin analytics event log.
-		$wpdb->insert(
+		$inserted = $wpdb->insert(
 			$events_table,
 			array(
 				'campaign_id'   => $campaign_id,
@@ -815,14 +824,22 @@ final class REST_API {
 			array( '%d', '%d', '%s', '%s', '%f', '%s' )
 		);
 
+		if ( false === $inserted ) {
+			return self::db_error( __( 'Failed to record notification event.', 'optinotify' ) );
+		}
+
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Atomic counter increment on custom campaigns table.
-		$wpdb->query(
+		$updated = $wpdb->query(
 			$wpdb->prepare(
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name uses $wpdb->prefix.
 				"UPDATE {$campaigns_table} SET total_clicked = total_clicked + 1 WHERE id = %d",
 				$campaign_id
 			)
 		);
+
+		if ( false === $updated ) {
+			return self::db_error( __( 'Failed to update campaign click count.', 'optinotify' ) );
+		}
 
 		$settings    = self::get_settings();
 		$window_days = isset( $settings['attribution_window_days'] )
@@ -1289,6 +1306,20 @@ final class REST_API {
 			'optinotify_rate_limited',
 			__( 'Too many requests. Please try again shortly.', 'optinotify' ),
 			array( 'status' => 429 )
+		);
+	}
+
+	/**
+	 * Build a standard 500 database error response.
+	 *
+	 * @param string $message Error message.
+	 * @return \WP_Error
+	 */
+	private static function db_error( string $message ): \WP_Error {
+		return new \WP_Error(
+			'optinotify_db_error',
+			$message,
+			array( 'status' => 500 )
 		);
 	}
 }

@@ -28,6 +28,16 @@ final class RestApiTestFakeWPDB extends OptiNotify_Test_WPDB {
 
 	public int $insert_id = 0;
 
+	public bool $fail_insert = false;
+
+	public bool $fail_update = false;
+
+	public bool $fail_query = false;
+
+	public bool $return_zero_on_update = false;
+
+	public bool $return_zero_on_query = false;
+
 	public function get_var( string $query ): mixed {
 		if ( preg_match( "/FROM\s+\w+optinotify_subscribers\s+WHERE\s+token_hash\s*=\s*'([^']+)'/i", $query, $m ) ) {
 			foreach ( $this->subscribers as $id => $row ) {
@@ -93,6 +103,10 @@ final class RestApiTestFakeWPDB extends OptiNotify_Test_WPDB {
 	}
 
 	public function insert( string $table, array $data, array|string|null $format = null ): int|false {
+		if ( $this->fail_insert ) {
+			return false;
+		}
+
 		if ( str_ends_with( $table, 'optinotify_subscribers' ) ) {
 			$this->insert_id                       = count( $this->subscribers ) + 1;
 			$data['id']                            = $this->insert_id;
@@ -111,6 +125,14 @@ final class RestApiTestFakeWPDB extends OptiNotify_Test_WPDB {
 	}
 
 	public function update( string $table, array $data, array $where, array|string|null $format = null, array|string|null $where_format = null ): int|false {
+		if ( $this->fail_update ) {
+			return false;
+		}
+
+		if ( $this->return_zero_on_update ) {
+			return 0;
+		}
+
 		if ( str_ends_with( $table, 'optinotify_subscribers' ) ) {
 			foreach ( $this->subscribers as $id => $row ) {
 				$matches = true;
@@ -132,6 +154,14 @@ final class RestApiTestFakeWPDB extends OptiNotify_Test_WPDB {
 	}
 
 	public function query( string $sql ): int|bool {
+		if ( $this->fail_query ) {
+			return false;
+		}
+
+		if ( $this->return_zero_on_query ) {
+			return 0;
+		}
+
 		$this->queries[] = $sql;
 		if ( preg_match( '/UPDATE\s+\w+optinotify_campaigns\s+SET\s+total_clicked\s*=\s*total_clicked\s*\+\s*1\s+WHERE\s+id\s*=\s*(\d+)/i', $sql, $m ) ) {
 			$id = (int) $m[1];
@@ -566,5 +596,128 @@ final class RestApiTest extends TestCase {
 		$this->assertCount( 2, $items );
 		$this->assertSame( 'Completed Campaign', $items[0]['title'] );
 		$this->assertSame( 'Sent Campaign', $items[1]['title'] );
+	}
+
+	public function test_rate_limit_uses_fixed_minute_window_buckets(): void {
+		$GLOBALS['optinotify_test_use_ext_cache'] = true;
+
+		$prev_window = (int) floor( time() / 60 ) - 1;
+		$prev_key    = 'optinotify_rl_' . substr( hash( 'sha256', 'subscribe|203.0.113.77' ), 0, 24 ) . '_' . $prev_window;
+		wp_cache_set( $prev_key, 99, 'optinotify_rl', 60 );
+
+		// Current minute window must start fresh and ignore the exhausted previous window.
+		$this->assertTrue( REST_API::check_rate_limit( 'subscribe', '203.0.113.77', 2 ) );
+		$this->assertTrue( REST_API::check_rate_limit( 'subscribe', '203.0.113.77', 2 ) );
+		$this->assertFalse( REST_API::check_rate_limit( 'subscribe', '203.0.113.77', 2 ) );
+
+		$cache_keys = array_keys( $GLOBALS['optinotify_test_object_cache']['optinotify_rl'] );
+		$this->assertCount( 2, $cache_keys );
+		$this->assertContains( $prev_key, $cache_keys );
+
+		// Transient fallback also scopes keys by fixed minute bucket.
+		$GLOBALS['optinotify_test_use_ext_cache'] = false;
+		$GLOBALS['optinotify_test_transients']    = array();
+
+		$prev_transient_key = 'optinotify_rl_' . substr( hash( 'sha256', 'event|198.51.100.88' ), 0, 24 ) . '_' . $prev_window;
+		set_transient( $prev_transient_key, 99, 60 );
+
+		$this->assertTrue( REST_API::check_rate_limit( 'event', '198.51.100.88', 1 ) );
+		$this->assertFalse( REST_API::check_rate_limit( 'event', '198.51.100.88', 1 ) );
+		$this->assertCount( 2, $GLOBALS['optinotify_test_transients'] );
+	}
+
+	public function test_db_write_failures_return_500_and_zero_rows_allowed(): void {
+		$token_hash = Crypto::hash_token( 'existing-token' );
+		$this->wpdb->subscribers[1] = array(
+			'id'              => 1,
+			'token_hash'      => $token_hash,
+			'token_encrypted' => Crypto::encrypt( 'existing-token' ),
+			'platform'        => 'desktop',
+			'browser'         => 'chrome',
+			'topics'          => '["offers"]',
+			'status'          => 'active',
+		);
+		$this->wpdb->campaigns[7] = array(
+			'id'            => 7,
+			'total_clicked' => 0,
+			'status'        => 'completed',
+		);
+
+		$sub_req = new WP_REST_Request( 'POST', '/optinotify/v1/subscribe' );
+		$sub_req->set_param( 'token', 'existing-token' );
+		$sub_req->set_param( 'platform', 'desktop' );
+		$sub_req->set_param( 'browser', 'firefox' );
+		$sub_req->set_param( 'topics', array( 'offers' ) );
+
+		// update() failure on existing subscriber -> 500.
+		$this->wpdb->fail_update = true;
+		$res                     = REST_API::handle_subscribe( $sub_req );
+		$this->assertInstanceOf( WP_Error::class, $res );
+		$this->assertSame( 'optinotify_db_error', $res->get_error_code() );
+		$this->assertSame( 500, $res->get_error_data()['status'] );
+
+		// insert() failure on new subscriber -> 500.
+		$new_sub_req = new WP_REST_Request( 'POST', '/optinotify/v1/subscribe' );
+		$new_sub_req->set_param( 'token', 'brand-new-token' );
+		$this->wpdb->fail_insert = true;
+		$res_insert              = REST_API::handle_subscribe( $new_sub_req );
+		$this->assertInstanceOf( WP_Error::class, $res_insert );
+		$this->assertSame( 'optinotify_db_error', $res_insert->get_error_code() );
+		$this->assertSame( 500, $res_insert->get_error_data()['status'] );
+
+		// update() failure on unsubscribe -> 500.
+		$unsub_req = new WP_REST_Request( 'POST', '/optinotify/v1/unsubscribe' );
+		$unsub_req->set_param( 'token', 'existing-token' );
+		$res_unsub = REST_API::handle_unsubscribe( $unsub_req );
+		$this->assertInstanceOf( WP_Error::class, $res_unsub );
+		$this->assertSame( 500, $res_unsub->get_error_data()['status'] );
+
+		// update() failure on preferences -> 500.
+		$pref_req = new WP_REST_Request( 'PATCH', '/optinotify/v1/preferences' );
+		$pref_req->set_param( 'token', 'existing-token' );
+		$pref_req->set_param( 'topics', array( 'offers' ) );
+		$res_pref = REST_API::handle_preferences( $pref_req );
+		$this->assertInstanceOf( WP_Error::class, $res_pref );
+		$this->assertSame( 500, $res_pref->get_error_data()['status'] );
+
+		// insert() failure on event -> 500 and no cookie emitted.
+		$sig       = Crypto::sign_event( 7, 1 );
+		$event_req = new WP_REST_Request( 'POST', '/optinotify/v1/event' );
+		$event_req->set_param( 'campaign_id', 7 );
+		$event_req->set_param( 'subscriber_id', 1 );
+		$event_req->set_param( 'sig', $sig );
+		$event_req->set_param( 'event_type', 'clicked' );
+
+		$res_event_insert = REST_API::handle_event( $event_req );
+		$this->assertInstanceOf( WP_Error::class, $res_event_insert );
+		$this->assertSame( 500, $res_event_insert->get_error_data()['status'] );
+		$this->assertCount( 0, $this->captured_cookies );
+
+		// query() failure on event -> 500 and no cookie emitted.
+		$this->wpdb->fail_insert = false;
+		$this->wpdb->fail_query  = true;
+		$res_event_query         = REST_API::handle_event( $event_req );
+		$this->assertInstanceOf( WP_Error::class, $res_event_query );
+		$this->assertSame( 500, $res_event_query->get_error_data()['status'] );
+		$this->assertCount( 0, $this->captured_cookies );
+
+		// 0 rows affected is allowed (not treated as an error).
+		$this->wpdb->fail_update           = false;
+		$this->wpdb->fail_query            = false;
+		$this->wpdb->return_zero_on_update = true;
+		$this->wpdb->return_zero_on_query  = true;
+
+		$ok_pref = REST_API::handle_preferences( $pref_req );
+		$this->assertInstanceOf( WP_REST_Response::class, $ok_pref );
+		$this->assertSame( 200, $ok_pref->get_status() );
+
+		$ok_unsub = REST_API::handle_unsubscribe( $unsub_req );
+		$this->assertInstanceOf( WP_REST_Response::class, $ok_unsub );
+		$this->assertSame( 200, $ok_unsub->get_status() );
+
+		$ok_event = REST_API::handle_event( $event_req );
+		$this->assertInstanceOf( WP_REST_Response::class, $ok_event );
+		$this->assertSame( 200, $ok_event->get_status() );
+		$this->assertCount( 1, $this->captured_cookies );
 	}
 }
