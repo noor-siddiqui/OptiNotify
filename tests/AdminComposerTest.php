@@ -1,0 +1,289 @@
+<?php
+/**
+ * Unit tests for OptiNotify Admin Settings, Campaign Composer, and Campaigns Table.
+ *
+ * @package OptiNotify
+ */
+
+declare( strict_types=1 );
+
+use OptiNotify\Activator;
+use OptiNotify\Admin\Admin;
+use OptiNotify\Admin\Composer;
+use OptiNotify\Admin\Settings;
+use OptiNotify\Crypto;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * In-memory WPDB double supporting campaign insert/update/select for Composer tests.
+ */
+final class AdminComposerTestFakeWPDB extends OptiNotify_Test_WPDB {
+
+	/** @var array<int, array<string, mixed>> */
+	public array $campaigns = array();
+
+	public int $insert_id = 0;
+
+	public bool $fail_insert = false;
+
+	public bool $fail_update = false;
+
+	public function get_row( string $query, string $output = OBJECT ): array|object|null {
+		if ( preg_match( '/FROM\s+\w+optinotify_campaigns\s+WHERE\s+id\s*=\s*(\d+)/i', $query, $m ) ) {
+			$row = $this->campaigns[ (int) $m[1] ] ?? null;
+			if ( null === $row ) {
+				return null;
+			}
+			return ARRAY_A === $output ? $row : (object) $row;
+		}
+		return null;
+	}
+
+	public function insert( string $table, array $data, array|string|null $format = null ): int|false {
+		unset( $format );
+		if ( $this->fail_insert ) {
+			return false;
+		}
+		if ( str_ends_with( $table, 'optinotify_campaigns' ) ) {
+			$this->insert_id                     = empty( $this->campaigns ) ? 1 : max( array_keys( $this->campaigns ) ) + 1;
+			$data['id']                          = $this->insert_id;
+			$this->campaigns[ $this->insert_id ] = $data;
+			return 1;
+		}
+		return false;
+	}
+
+	public function update( string $table, array $data, array $where, array|string|null $format = null, array|string|null $where_format = null ): int|false {
+		unset( $format, $where_format );
+		if ( $this->fail_update ) {
+			return false;
+		}
+		$id = isset( $where['id'] ) ? (int) $where['id'] : 0;
+		if ( str_ends_with( $table, 'optinotify_campaigns' ) && isset( $this->campaigns[ $id ] ) ) {
+			$this->campaigns[ $id ] = array_merge( $this->campaigns[ $id ], $data );
+			return 1;
+		}
+		return 0;
+	}
+}
+
+/**
+ * Tests for Admin UI helpers, settings sanitization, Firebase snippet parsing, and Composer saving.
+ */
+final class AdminComposerTest extends TestCase {
+
+	private AdminComposerTestFakeWPDB $fake_wpdb;
+
+	protected function setUp(): void {
+		$this->fake_wpdb = new AdminComposerTestFakeWPDB();
+		$GLOBALS['wpdb'] = $this->fake_wpdb;
+
+		$GLOBALS['optinotify_test_options']             = array(
+			'optinotify_settings' => Activator::get_default_settings(),
+		);
+		$GLOBALS['optinotify_test_transients']          = array();
+		$GLOBALS['optinotify_test_hooks']               = array();
+		$GLOBALS['optinotify_test_enqueued_styles']     = array();
+		$GLOBALS['optinotify_test_enqueued_scripts']    = array();
+		$GLOBALS['optinotify_test_localized_scripts']   = array();
+		$GLOBALS['optinotify_test_capabilities']        = array( 'manage_options' => true );
+		$GLOBALS['optinotify_test_current_user_id']     = 42;
+		$GLOBALS['optinotify_test_home_url']            = 'https://shop.example.test';
+	}
+
+	public function test_parse_firebase_config_snippet_extracts_four_public_fields(): void {
+		$json_snippet = wp_json_encode(
+			array(
+				'apiKey'            => 'AIzaSyJsonKey123',
+				'authDomain'        => 'demo-app.firebaseapp.com',
+				'projectId'         => 'demo-json-project',
+				'storageBucket'     => 'demo-app.appspot.com',
+				'messagingSenderId' => '123456789012',
+				'appId'             => '1:123456789012:web:abcdef123456',
+				'measurementId'     => 'G-IGNORED',
+			)
+		);
+
+		$this->assertIsString( $json_snippet );
+		$parsed_json = Settings::parse_firebase_config_snippet( $json_snippet );
+
+		$this->assertSame(
+			array(
+				'apiKey'            => 'AIzaSyJsonKey123',
+				'projectId'         => 'demo-json-project',
+				'messagingSenderId' => '123456789012',
+				'appId'             => '1:123456789012:web:abcdef123456',
+			),
+			$parsed_json
+		);
+
+		$js_snippet = <<<'JS'
+// For Firebase JS SDK v9+
+const firebaseConfig = {
+  apiKey: "AIzaSyJsKey999",
+  authDomain: "js-app.firebaseapp.com",
+  projectId: 'demo-js-project',
+  storageBucket: "js-app.appspot.com",
+  messagingSenderId: "987654321098",
+  appId: '1:987654321098:web:fedcba654321',
+};
+JS;
+
+		$parsed_js = Settings::parse_firebase_config_snippet( $js_snippet );
+
+		$this->assertSame(
+			array(
+				'apiKey'            => 'AIzaSyJsKey999',
+				'projectId'         => 'demo-js-project',
+				'messagingSenderId' => '987654321098',
+				'appId'             => '1:987654321098:web:fedcba654321',
+			),
+			$parsed_js
+		);
+	}
+
+	public function test_parse_firebase_config_snippet_returns_empty_for_invalid_input(): void {
+		$this->assertSame( array(), Settings::parse_firebase_config_snippet( '' ) );
+		$this->assertSame( array(), Settings::parse_firebase_config_snippet( 'not a config at all' ) );
+	}
+
+	public function test_build_target_url_with_utm_appends_optinotify_params(): void {
+		$url = Composer::build_target_url_with_utm(
+			'https://shop.example.test/product/jacket?color=navy&size=lg#reviews',
+			'Winter Sale 2026'
+		);
+
+		$parts = wp_parse_url( $url );
+		$this->assertIsArray( $parts );
+		$this->assertSame( 'https', $parts['scheme'] );
+		$this->assertSame( 'shop.example.test', $parts['host'] );
+		$this->assertSame( '/product/jacket', $parts['path'] );
+		$this->assertSame( 'reviews', $parts['fragment'] );
+
+		parse_str( (string) ( $parts['query'] ?? '' ), $query );
+		$this->assertSame( 'navy', $query['color'] );
+		$this->assertSame( 'lg', $query['size'] );
+		$this->assertSame( 'optinotify', $query['utm_source'] );
+		$this->assertSame( 'webpush', $query['utm_medium'] );
+		$this->assertSame( 'winter-sale-2026', $query['utm_campaign'] );
+	}
+
+	public function test_build_target_url_with_utm_rejects_non_http_urls(): void {
+		$this->assertSame( '', Composer::build_target_url_with_utm( 'javascript:alert(1)', 'promo' ) );
+		$this->assertSame( '', Composer::build_target_url_with_utm( '', 'promo' ) );
+	}
+
+	public function test_sanitize_settings_clamps_batch_size_and_attribution_window(): void {
+		$high = Settings::sanitize_settings(
+			array(
+				'batch_size'       => 500,
+				'attribution_days' => 120,
+				'retention_days'   => -10,
+				'optin_mode'       => 'invalid_mode',
+			)
+		);
+
+		$this->assertSame( 100, $high['batch_size'] );
+		$this->assertSame( 90, $high['attribution_window_days'] );
+		$this->assertSame( 0, $high['retention_days'] );
+		$this->assertSame( 'slide_in', $high['optin_mode'] );
+
+		$low = Settings::sanitize_settings(
+			array(
+				'batch_size'              => 5,
+				'attribution_window_days' => 0,
+				'triggers'                => array(
+					'price_drop' => array(
+						'enabled'     => true,
+						'min_percent' => 150,
+						'title'       => '<b>Drop</b>',
+						'body'        => 'Save now',
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 50, $low['batch_size'] );
+		$this->assertSame( 1, $low['attribution_window_days'] );
+		$this->assertTrue( $low['triggers']['price_drop']['enabled'] );
+		$this->assertSame( 99, $low['triggers']['price_drop']['min_percent'] );
+		$this->assertSame( 'Drop', $low['triggers']['price_drop']['title'] );
+	}
+
+	public function test_save_campaign_inserts_sanitized_row_and_handles_db_errors(): void {
+		$id = Composer::save_campaign(
+			array(
+				'title'         => '<b>Flash Sale</b>',
+				'body'          => 'Up to 40% off jackets today.',
+				'image_url'     => 'https://shop.example.test/media/hero.jpg',
+				'target_url'    => 'https://shop.example.test/sale?cat=outerwear',
+				'utm_campaign'  => 'flash_sale',
+				'target_topics' => array( 'offers', 'Invalid Topic!' ),
+			),
+			42
+		);
+
+		$this->assertSame( 1, $id );
+		$row = $this->fake_wpdb->campaigns[1];
+		$this->assertSame( 'Flash Sale', $row['title'] );
+		$this->assertSame( 'draft', $row['status'] );
+		$this->assertSame( 42, $row['created_by'] );
+		$this->assertStringContainsString( 'utm_source=optinotify', $row['target_url'] );
+		$this->assertStringContainsString( 'utm_medium=webpush', $row['target_url'] );
+		$this->assertStringContainsString( 'utm_campaign=flash_sale', $row['target_url'] );
+		$this->assertStringContainsString( 'cat=outerwear', $row['target_url'] );
+		$this->assertSame( array( 'offers', 'invalidtopic' ), json_decode( (string) $row['target_topics'], true ) );
+
+		$invalid = Composer::save_campaign(
+			array(
+				'title'      => '',
+				'body'       => 'Body',
+				'target_url' => 'https://shop.example.test/',
+			),
+			42
+		);
+		$this->assertInstanceOf( \WP_Error::class, $invalid );
+
+		$this->fake_wpdb->fail_insert = true;
+		$db_err                       = Composer::save_campaign(
+			array(
+				'title'      => 'Valid',
+				'body'       => 'Body',
+				'target_url' => 'https://shop.example.test/',
+			),
+			42
+		);
+		$this->assertInstanceOf( \WP_Error::class, $db_err );
+		$this->assertSame( 'optinotify_db_error', $db_err->get_error_code() );
+	}
+
+	public function test_project_id_mismatch_warning_and_credential_lock(): void {
+		$service_account = wp_json_encode(
+			array(
+				'project_id'   => 'sa-project-alpha',
+				'client_email' => 'firebase-admin@sa-project-alpha.iam.gserviceaccount.com',
+				'private_key'  => "-----BEGIN PRIVATE KEY-----\nTESTKEY\n-----END PRIVATE KEY-----\n",
+			)
+		);
+		$this->assertIsString( $service_account );
+		$saved = Crypto::save_service_account( $service_account );
+		$this->assertTrue( $saved );
+
+		$settings                                     = Activator::get_default_settings();
+		$settings['firebase_web_config']['projectId'] = 'web-project-beta';
+		$this->assertTrue( Settings::has_project_id_mismatch( $settings ) );
+
+		$settings['firebase_web_config']['projectId'] = 'sa-project-alpha';
+		$this->assertFalse( Settings::has_project_id_mismatch( $settings ) );
+
+		$this->assertFalse( Settings::is_credential_locked() );
+	}
+
+	public function test_admin_is_optinotify_screen_scopes_asset_enqueuing(): void {
+		$this->assertTrue( Admin::is_optinotify_screen( 'toplevel_page_optinotify' ) );
+		$this->assertTrue( Admin::is_optinotify_screen( 'optinotify_page_optinotify-settings' ) );
+		$this->assertTrue( Admin::is_optinotify_screen( 'optinotify_page_optinotify-new-campaign' ) );
+		$this->assertFalse( Admin::is_optinotify_screen( 'edit.php' ) );
+		$this->assertFalse( Admin::is_optinotify_screen( 'options-general.php' ) );
+	}
+}
