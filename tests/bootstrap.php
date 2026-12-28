@@ -1378,3 +1378,67 @@ if ( ! function_exists( 'wp_die' ) ) {
 		throw new RuntimeException( $message, $code );
 	}
 }
+
+$GLOBALS['optinotify_test_users']            = array();
+$GLOBALS['optinotify_test_http_get_handler'] = null;
+
+if ( ! function_exists( 'get_user_by' ) ) {
+	function get_user_by( string $field, int|string $value ): object|false {
+		foreach ( $GLOBALS['optinotify_test_users'] as $user ) {
+			$obj = is_array( $user ) ? (object) $user : $user;
+			if ( 'email' === $field && isset( $obj->user_email ) && strtolower( (string) $obj->user_email ) === strtolower( (string) $value ) ) {
+				return $obj;
+			}
+			if ( 'id' === $field && isset( $obj->ID ) && (int) $obj->ID === (int) $value ) {
+				return $obj;
+			}
+		}
+		return false;
+	}
+}
+
+if ( ! function_exists( 'wp_remote_get' ) ) {
+	function wp_remote_get( string $url, array $args = array() ): array|WP_Error {
+		$GLOBALS['optinotify_test_http_requests'][] = array(
+			'method' => 'GET',
+			'url'    => $url,
+			'args'   => $args,
+		);
+
+		$handler = $GLOBALS['optinotify_test_http_get_handler'] ?? null;
+		if ( is_callable( $handler ) ) {
+			return call_user_func( $handler, $url, $args );
+		}
+
+		return new WP_Error( 'http_request_failed', 'No test HTTP GET handler registered.' );
+	}
+}
+
+if ( ! function_exists( 'admin_url' ) ) {
+	function admin_url( string $path = '', string $scheme = 'admin' ): string {
+		unset( $scheme );
+		$base = untrailingslashit( home_url( '/wp-admin' ) );
+		if ( '' !== $path ) {
+			return $base . '/' . ltrim( $path, '/' );
+		}
+		return $base . '/';
+	}
+}
+
+if ( ! function_exists( 'wp_nonce_url' ) ) {
+	function wp_nonce_url( string $actionurl, int|string $action = -1, string $name = '_wpnonce' ): string {
+		return add_query_arg( $name, wp_create_nonce( $action ), $actionurl );
+	}
+}
+
+if ( ! function_exists( 'esc_textarea' ) ) {
+	function esc_textarea( string $text ): string {
+		return htmlspecialchars( $text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8' );
+	}
+}
+
+if ( ! function_exists( 'number_format_i18n' ) ) {
+	function number_format_i18n( float $number, int $decimals = 0 ): string {
+		return number_format( $number, $decimals, '.', ',' );
+	}
+}
