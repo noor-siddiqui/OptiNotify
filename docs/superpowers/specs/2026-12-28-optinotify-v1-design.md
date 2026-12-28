@@ -118,10 +118,11 @@ optinotify/
    - First: `OPTINOTIFY_FCM_JSON_PATH` constant (file outside `public_html`, validated readable & valid JSON).
    - Second: `OPTINOTIFY_FCM_JSON_BASE64` constant (base64-decoded JSON).
    - Fallback: Non-autoloaded option `optinotify_fcm_credentials` (`autoload = false`), encrypted at rest.
+   - When either constant is defined, Settings displays the credential input as read-only and notes the active override source. Settings also warn on mismatch between Web Config `projectId` and Service Account `project_id` (Decision — Our Call).
 2. **Encryption:**
    - Primary: `sodium_crypto_secretbox()` with random 24-byte nonce (`v1:sodium:<base64(nonce . ciphertext)>`).
    - Fallback: `openssl_encrypt(..., 'aes-256-gcm', ...)` with 12-byte IV & 16-byte tag (`v1:openssl:<base64(iv . tag . ciphertext)>`).
-   - Key derivation: `hash_hkdf( 'sha256', AUTH_KEY . SECURE_AUTH_KEY, 32, 'optinotify-enc-v1' )`.
+   - Key derivation: `hash_hkdf( 'sha256', $secret, 32, 'optinotify-enc-v1' )`, where `$secret` uses `OPTINOTIFY_ENCRYPTION_KEY` if defined, else `AUTH_KEY . SECURE_AUTH_KEY` (Decision — Our Call). Decrypt failures (e.g., after WP salt rotation) never throw uncaught fatals; they return `WP_Error` and trigger an admin warning notice.
 3. **HMAC & Hashing:**
    - Separate HKDF key (`info = 'optinotify-hmac-v1'`) for `hash_hmac( 'sha256', "{$campaign_id}.{$subscriber_id}", $key )`, verified with `hash_equals()`.
    - Device tokens stored as `token_hash = hash( 'sha256', $token )` (`UNIQUE KEY`) + `token_encrypted = Crypto::encrypt( $token )`.
@@ -129,14 +130,109 @@ optinotify/
    - Settings store public Firebase Web App config (`apiKey`, `projectId`, `messagingSenderId`, `appId`) and Web Push `vapidKey` in `optinotify_settings` so the browser can mint FCM tokens via the bundled Firebase Messaging SDK.
 
 ### 5.3 Database Schema (`dbDelta`-Compatible)
-Exact three tables from PRD Section 6 (`{$wpdb->prefix}optinotify_subscribers`, `{$wpdb->prefix}optinotify_campaigns`, `{$wpdb->prefix}optinotify_events`):
-- `topics` and `target_topics` store JSON arrays of topic slugs (e.g. `["new_products","offers"]`); empty `[]` on a campaign means all active subscribers.
+```sql
+-- 1. Subscribers
+CREATE TABLE {$wpdb->prefix}optinotify_subscribers (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  user_id bigint(20) unsigned DEFAULT NULL,
+  token_hash char(64) NOT NULL,
+  token_encrypted text NOT NULL,
+  platform varchar(32) NOT NULL DEFAULT 'desktop',
+  browser varchar(32) NOT NULL DEFAULT 'unknown',
+  topics text NOT NULL,
+  status varchar(20) NOT NULL DEFAULT 'active',
+  consent_at datetime NOT NULL,
+  last_seen_at datetime NOT NULL,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  UNIQUE KEY token_hash (token_hash),
+  KEY status_platform (status, platform),
+  KEY user_id (user_id)
+) {$charset_collate};
+
+-- 2. Campaigns
+CREATE TABLE {$wpdb->prefix}optinotify_campaigns (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  title varchar(191) NOT NULL,
+  body text NOT NULL,
+  image_url varchar(512) DEFAULT '',
+  target_url varchar(512) NOT NULL,
+  utm_campaign varchar(128) DEFAULT '',
+  campaign_type varchar(24) NOT NULL DEFAULT 'custom',
+  trigger_event varchar(64) DEFAULT '',
+  target_topics text NOT NULL,
+  status varchar(20) NOT NULL DEFAULT 'draft',
+  scheduled_at datetime DEFAULT NULL,
+  total_queued int(11) unsigned NOT NULL DEFAULT 0,
+  total_sent int(11) unsigned NOT NULL DEFAULT 0,
+  total_failed int(11) unsigned NOT NULL DEFAULT 0,
+  total_clicked int(11) unsigned NOT NULL DEFAULT 0,
+  total_revenue decimal(14,2) NOT NULL DEFAULT 0.00,
+  created_by bigint(20) unsigned NOT NULL,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY status_scheduled (status, scheduled_at),
+  KEY campaign_type (campaign_type)
+) {$charset_collate};
+
+-- 3. Analytics & Delivery Events
+CREATE TABLE {$wpdb->prefix}optinotify_events (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  campaign_id bigint(20) unsigned NOT NULL,
+  subscriber_id bigint(20) unsigned NOT NULL,
+  event_type varchar(20) NOT NULL,
+  error_code varchar(64) DEFAULT '',
+  order_id bigint(20) unsigned DEFAULT NULL,
+  revenue decimal(14,2) NOT NULL DEFAULT 0.00,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY campaign_event (campaign_id, event_type),
+  KEY subscriber_id (subscriber_id),
+  KEY order_id (order_id),
+  KEY created_at (created_at)
+) {$charset_collate};
+```
+- `topics` and `target_topics` store JSON arrays of topic slugs (default taxonomy: `new_products`, `offers`, `announcements`; custom slugs allowed in Settings — Decision — Our Call). Empty `[]` on a campaign targets all active subscribers; multiple slugs match via **OR** (any selected topic) for MySQL/MariaDB portability (Decision — Our Call).
 - Schema version tracked in `optinotify_db_version` for safe future upgrades.
 
 ### 5.4 FCM HTTP v1 Transport (`OptiNotify\FCM_V1`)
 - Parses `client_email`, `private_key`, `project_id`, `token_uri` from resolved Service Account JSON.
-- Builds RS256-signed JWT (`openssl_sign` with `OPENSSL_ALGO_SHA256`), exchanges at `https://oauth2.googleapis.com/token` for `https://www.googleapis.com/auth/firebase.messaging` bearer token, caches in transient `optinotify_fcm_oauth_token` for 3000 seconds.
-- Sends exact PRD Section 8 JSON payload to `POST https://fcm.googleapis.com/v1/projects/{project_id}/messages:send`.
+- Builds RS256-signed JWT (`openssl_sign` with `OPENSSL_ALGO_SHA256`), exchanges at `https://oauth2.googleapis.com/token` for `https://www.googleapis.com/auth/firebase.messaging` bearer token, caches in transient `optinotify_fcm_oauth_token` for 3000 seconds. Cache is cleared whenever credentials change.
+- **Endpoint:** `POST https://fcm.googleapis.com/v1/projects/{project_id}/messages:send`
+- **Headers:** `Authorization: Bearer {oauth2_access_token}`, `Content-Type: application/json; UTF-8`
+- **Payload Contract:**
+```json
+{
+  "message": {
+    "token": "{FCM_DEVICE_TOKEN}",
+    "notification": {
+      "title": "Flash Sale: 25% Off New Arrivals",
+      "body": "Limited-time offers. Tap to shop now.",
+      "image": "https://example.com/wp-content/uploads/offer-banner.jpg"
+    },
+    "data": {
+      "campaign_id": "42",
+      "subscriber_id": "1089",
+      "target_url": "https://example.com/sale/?utm_source=optinotify&utm_medium=webpush&utm_campaign=flash-sale",
+      "event_sig": "{HMAC_SHA256_SIGNATURE}"
+    },
+    "webpush": {
+      "headers": {
+        "Urgency": "high"
+      },
+      "notification": {
+        "icon": "https://example.com/wp-content/uploads/optinotify-192.png",
+        "badge": "https://example.com/wp-content/uploads/optinotify-badge-96.png",
+        "requireInteraction": false
+      },
+      "fcm_options": {
+        "link": "https://example.com/sale/?utm_source=optinotify&utm_medium=webpush&utm_campaign=flash-sale"
+      }
+    }
+  }
+}
+```
+- **Test Pushes (Decision — Our Call):** Omit `campaign_id`, `subscriber_id`, and `event_sig` (or pass `data.is_test = "1"`) so `sw.js` skips `POST /event` click tracking on test notifications.
 - Classifies responses:
   - `200`: `sent`
   - `404` (`UNREGISTERED`) or `400` (`INVALID_ARGUMENT`): `stale` (triggers subscriber auto-pruning)
@@ -147,42 +243,53 @@ Exact three tables from PRD Section 6 (`{$wpdb->prefix}optinotify_subscribers`, 
 - Uses Action Scheduler (`as_enqueue_async_action` / `as_schedule_single_action`), bundled via `woocommerce/action-scheduler` when WooCommerce is inactive, with WP-Cron fallback if Action Scheduler is unavailable.
 - **Dispatch Flow:**
   1. Campaign transitions to `queued` (or scheduled action fires at `scheduled_at`).
-  2. Dispatcher queries active subscribers matching `target_topics` in cursor-paginated batches (`id > $last_id`, limit `batch_size` configurable 50–100, default 50), scheduling a batch action per chunk and updating `total_queued`.
-  3. Each batch action verifies campaign status is still `sending`/`queued` (respecting Pause/Cancel), decrypts tokens, sends via `FCM_V1`, increments `total_sent`/`total_failed`, logs `sent`/`failed` events, and marks `UNREGISTERED`/`INVALID_ARGUMENT` subscribers `status = 'stale'`.
-  4. Retryable (`429`/`5xx`) tokens are re-enqueued with exponential backoff (60s, 300s, 900s; max 3 attempts).
-  5. When the final batch finishes, campaign status transitions to `completed`.
+  2. Dispatcher persists `max_subscriber_id` and `last_subscriber_id` cursor in a campaign option map (`optinotify_campaign_cursors`, `autoload = false`) so Pause → Resume never re-sends to already-dispatched subscribers and mid-send signups do not skew progress (Decision — Our Call).
+  3. Dispatcher queries active subscribers matching `target_topics` (`id > $last_id AND id <= $max_id`, limit `batch_size` configurable 50–100, default 50), scheduling a batch action per chunk and updating `total_queued`.
+  4. Each batch action verifies campaign status is still `sending`/`queued` (respecting Pause/Cancel), decrypts tokens, sends via `FCM_V1`, increments `total_sent`/`total_failed`, logs `sent`/`failed` events, and marks `UNREGISTERED`/`INVALID_ARGUMENT` subscribers `status = 'stale'`.
+  5. Retryable (`429`/`5xx`) items are re-enqueued by `subscriber_id` (never raw token in queue args) with exponential backoff (60s, 300s, 900s; max 3 attempts).
+  6. When the final batch finishes, campaign status transitions to `completed` and its cursor entry is cleared.
 - **Data Retention:** Daily scheduled action purges `optinotify_events` rows older than the configured retention window (default 90 days; 0 disables auto-purge).
 
 ### 5.6 REST API (`optinotify/v1`) & Cache-Safe Attribution (`OptiNotify\REST_API`)
-Exact five routes from PRD Section 7:
-- `POST /subscribe` (public + WP nonce + Origin host check + IP rate limit 20/min): upserts subscriber by `token_hash`, encrypts token, sets `status = 'active'`, `consent_at`, `last_seen_at`, `user_id` if logged in.
-- `POST /unsubscribe` (public + nonce/token + IP rate limit 30/min): sets `status = 'unsubscribed'` (retains analytics).
-- `PATCH /preferences` (public + nonce/token + IP rate limit 30/min): updates `topics` JSON array.
-- `POST /event` (public + HMAC `sig` check + IP rate limit 60/min): validates `sig` against `campaign_id.subscriber_id`, records `clicked` event in `optinotify_events`, increments `total_clicked`, and returns `Set-Cookie: optinotify_attr={campaign_id}.{subscriber_id}.{sig}; HttpOnly; Secure; SameSite=Lax; Max-Age={window_days * 86400}` so LiteSpeed/Cloudflare page caching never interferes with attribution.
-- `POST /test` (`manage_options` + WP nonce): sends one immediate test push via `FCM_V1` to the provided token.
+
+| Method & Route | Auth / Security | Request Payload | Purpose |
+| :--- | :--- | :--- | :--- |
+| `POST /wp-json/optinotify/v1/subscribe` | Public + WP nonce + Origin host check + rate limit (20/min) | `{ token, platform, browser, topics[] }` | Upsert subscriber by `token_hash`, encrypt token, set `status='active'`, log `consent_at`, `last_seen_at`, `user_id` if logged in |
+| `POST /wp-json/optinotify/v1/unsubscribe` | Public + token hash ownership + rate limit (30/min) | `{ token }` | Mark subscriber `unsubscribed` (retain analytics history) |
+| `PATCH /wp-json/optinotify/v1/preferences` | Public + token hash ownership + rate limit (30/min) | `{ token, topics[] }` | Update topic opt-ins (`new_products`, `offers`, custom) |
+| `POST /wp-json/optinotify/v1/event` | Public + HMAC signature + rate limit (60/min) | `{ campaign_id, subscriber_id, sig, event_type }` | Validate `sig`, record `clicked` event, increment `total_clicked`, and return `Set-Cookie: optinotify_attr={campaign_id}.{subscriber_id}.{sig}; HttpOnly; Secure; SameSite=Lax; Max-Age={window_days * 86400}` |
+| `POST /wp-json/optinotify/v1/test` | `manage_options` + WP nonce | `{ token, title, body, url }` | Send immediate single test push via `FCM_V1` |
+| `GET /wp-json/optinotify/v1/recent` | Public + rate limit (60/min), `Cache-Control: public, max-age=60` | — | Return recent sent/completed campaigns (`title`, `body`, `image_url`, `target_url`, `created_at`) for the `[optinotify_bell]` widget (Decision — Our Call) |
+| `GET /wp-json/optinotify/v1/session` | Public + Origin host check + `Cache-Control: no-store` | — | Issue a fresh WP nonce when page-cached HTML carries an expired nonce; `client.js` retries `POST /subscribe` once on 403 (Decision — Our Call) |
+
+- **Rate Limiting (Decision — Our Call):** Counters use `wp_cache_*` (object cache such as Memcached/Redis) with WP transient fallback to avoid `wp_options` write churn. Client IP defaults to `REMOTE_ADDR`; `CF-Connecting-IP` is trusted only when the "Behind Cloudflare" setting is enabled (Diagnostics highlights `HTTP_CF_RAY` when detected).
 
 ### 5.7 Service Worker, Manifest & Frontend Opt-In UX (`SW_Router`, `Frontend`, `client.js`, `sw.js`)
-- **SW Routing:** Rewrite rule maps `/optinotify-sw.js` to serve `assets/sw/optinotify-sw.js` with `Content-Type: application/javascript; charset=utf-8`, `Service-Worker-Allowed: /`, and `Cache-Control: no-store, no-cache, must-revalidate`.
+- **SW Routing:** Rewrite rule maps `/optinotify-sw.js` (and fallback query var `?optinotify_sw=1` for plain permalinks, respecting `home_url()` for subdirectory installs) to serve `assets/sw/optinotify-sw.js` with `Content-Type: application/javascript; charset=utf-8`, `Service-Worker-Allowed: <site_path>/`, and `Cache-Control: no-store, no-cache, must-revalidate`. PHP prepends `self.OPTINOTIFY_CONFIG = <json>;` dynamically so the compiled bundle stays per-site agnostic (Decision — Our Call).
+- **Click Tracking Race Prevention (Decision — Our Call):** On `notificationclick`, `sw.js` skips `/event` for test pushes; otherwise it `await`s `POST /event` with `credentials: 'include'` and a 1500ms `AbortController` timeout before opening/focusing `target_url`.
 - **iOS PWA Manifest (Decision — Our Call):** Optional rewrite rule serves `/optinotify-manifest.json` (`display: standalone`, site name, icon from site icon/settings) and injects `<link rel="manifest">` when enabled in settings (toggleable off if the site already has a manifest).
 - **Opt-In Modes (all admin-selectable & combinable):**
   1. Cold Browser Prompt (with admin warning badge about conversion/throttling).
   2. Custom Slide-In / Modal (configurable delay seconds, scroll %, pageview count, dismissal cooldown days, brand icon, copy, topic checkboxes).
-  3. Header Bell Widget (`[optinotify_bell]` shortcode + optional nav menu hook showing status, topic toggles, recent notifications).
+  3. Header Bell Widget (`[optinotify_bell]` shortcode + optional nav menu hook showing status, topic toggles, recent notifications fetched from `GET /recent`).
   4. iOS/Safari PWA Guide (admin-toggleable overlay shown to iOS Safari users outside `window.navigator.standalone`).
 - **Cache Compatibility:** Client script tag includes `data-no-optimize="1"` and `data-cfasync="false"`.
 
 ### 5.8 Automated Triggers (`OptiNotify\Triggers`)
-- Global enable/disable per trigger in settings + per-product/post metabox override (`default` / `force_on` / `force_off`).
-- **WooCommerce Triggers** (registered only when WooCommerce is active):
+- Global enable/disable per trigger in settings + per-product/post metabox override (`default` / `force_on` / `force_off`). `force_on` enables the trigger for that save/event even if globally disabled; `force_off` suppresses it even if globally enabled (Decision — Our Call).
+- Default editable title/body templates in Settings with placeholders (`{title}`, `{price}`, `{sale_price}`, `{discount_pct}`, `{site_name}`) (Decision — Our Call).
+- **WooCommerce Triggers** (registered only when WooCommerce is active; variable products deduplicate to the **parent product** to prevent variation-burst pushes — Decision — Our Call):
   - New Product Published (`transition_post_status` `!= publish` -> `publish` on `product`).
-  - Sale Price Started / On-Sale (detect transition from not on sale to on sale with valid sale price on product save).
+  - Sale Price Started / On-Sale (transition from not on sale to on sale with valid sale price on save, plus `woocommerce_scheduled_sales` handling for scheduled start dates — Decision — Our Call). Suppresses Price Drop on the same save to prevent double-sending.
   - Back-in-Stock (`woocommerce_product_set_stock_status` transitioning from `outofstock` to `instock`).
-  - Price Drop (effective price decreased compared to previous saved price).
+  - Price Drop (effective price decreased vs previously saved price; configurable minimum % threshold, default 5% — Decision — Our Call).
 - **WordPress Trigger:** New Post Published (`transition_post_status` `!= publish` -> `publish` on `post`).
 - **Idempotency:** Each trigger creates a `campaign_type = 'automated'` campaign with `trigger_event` and enqueues asynchronously via `Queue`; short-window post meta lock prevents duplicate dispatches on multi-hook WC saves.
 
 ### 5.9 Analytics & WooCommerce Attribution (`OptiNotify\Analytics`)
-- **Attribution:** Hooks `woocommerce_thankyou` and `woocommerce_order_status_processing` (HPOS-safe). Reads `$_COOKIE['optinotify_attr']`, verifies HMAC signature, checks `_optinotify_attributed` order meta for idempotency, records `attributed` event in `optinotify_events` with `order_id` and `revenue`, increments `total_revenue` on the campaign, and stores `_optinotify_attributed = $campaign_id` on the order.
+- **Attribution (HPOS-safe; Decision — Our Call for checkout capture):**
+  - During checkout creation (`woocommerce_checkout_create_order` for Classic and `woocommerce_store_api_checkout_order_processed` for Block Checkout), capture `$_COOKIE['optinotify_attr']`, verify its HMAC signature, and persist it on the order as `_optinotify_attr_pending` meta so async webhook-based payment gateways still attribute cleanly without a browser cookie.
+  - Finalize attribution once on paid statuses (`woocommerce_order_status_processing`, `woocommerce_order_status_completed`, with `woocommerce_thankyou` fallback for gateways that render thank-you after paid transition). Check `_optinotify_attributed` for idempotency, record `attributed` event in `optinotify_events` with `order_id` and `revenue = $order->get_total()`, increment `total_revenue` on the campaign, and store `_optinotify_attributed = $campaign_id`.
 - **Dashboard:** KPI cards (Active Subscribers, Stale/Unsubscribed, Total Sent, Delivery Success Rate, Total Clicks, CTR %, Attributed Orders, Total Revenue), time-series chart, per-campaign table, error/invalid-token log, and streaming CSV export (`manage_options` + nonce).
 
 ### 5.10 Diagnostics & Privacy (`Diagnostics`, `Privacy`)
