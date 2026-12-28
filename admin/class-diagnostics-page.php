@@ -27,7 +27,7 @@ final class Diagnostics_Page {
 	 */
 	public static function render(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You do not have permission to access this page.', 'optinotify' ), 403 );
+			wp_die( esc_html__( 'You do not have permission to access this page.', 'optinotify' ), '', array( 'response' => 403 ) );
 		}
 
 		$checks      = Diagnostics::run_checks();

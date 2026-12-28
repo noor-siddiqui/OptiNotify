@@ -506,7 +506,23 @@ final class DiagnosticsPrivacyTest extends TestCase {
 		$this->assertNotEmpty( $erased['messages'] );
 
 		$GLOBALS['optinotify_test_capabilities'] = array();
-		$this->expectException( RuntimeException::class );
-		Analytics_Page::render();
+
+		$analytics_denied = false;
+		try {
+			Analytics_Page::render();
+		} catch ( RuntimeException $e ) {
+			$analytics_denied = true;
+			$this->assertSame( 403, $e->getCode() );
+		}
+		$this->assertTrue( $analytics_denied );
+
+		$diagnostics_denied = false;
+		try {
+			Diagnostics_Page::render();
+		} catch ( RuntimeException $e ) {
+			$diagnostics_denied = true;
+			$this->assertSame( 403, $e->getCode() );
+		}
+		$this->assertTrue( $diagnostics_denied );
 	}
 }

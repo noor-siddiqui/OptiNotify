@@ -1358,7 +1358,7 @@ if ( ! function_exists( 'check_admin_referer' ) ) {
 			$nonce = (string) wp_unslash( $_REQUEST[ $query_arg ] );
 		}
 		if ( '' === $nonce || false === wp_verify_nonce( $nonce, $action ) ) {
-			wp_die( 'Security check failed.', 403 );
+			wp_die( 'Security check failed.', '', array( 'response' => 403 ) );
 		}
 		return 1;
 	}
@@ -1370,8 +1370,6 @@ if ( ! function_exists( 'wp_die' ) ) {
 			$code = (int) $args['response'];
 		} elseif ( is_int( $args ) ) {
 			$code = $args;
-		} elseif ( is_int( $title ) ) {
-			$code = $title;
 		} else {
 			$code = 500;
 		}
