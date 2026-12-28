@@ -36,7 +36,8 @@ final class SW_Router {
 	public static function init(): void {
 		add_action( 'init', array( __CLASS__, 'register_rewrites' ) );
 		add_filter( 'query_vars', array( __CLASS__, 'register_query_vars' ) );
-		add_action( 'template_redirect', array( __CLASS__, 'maybe_serve_endpoint' ) );
+		add_filter( 'redirect_canonical', array( __CLASS__, 'disable_canonical_redirect' ) );
+		add_action( 'template_redirect', array( __CLASS__, 'maybe_serve_endpoint' ), 0 );
 	}
 
 	/**
@@ -209,6 +210,25 @@ final class SW_Router {
 	 */
 	public static function is_manifest_enabled( array $settings ): bool {
 		return ! empty( $settings['enable_manifest'] ) || ! empty( $settings['serve_manifest'] );
+	}
+
+	/**
+	 * Disable canonical redirects on OptiNotify Service Worker and manifest endpoints.
+	 *
+	 * Prevents WordPress from issuing a 301 redirect (which browsers reject for Service Workers).
+	 *
+	 * @param string|false $redirect_url Canonical redirect URL, or false if already cancelled.
+	 * @return string|false
+	 */
+	public static function disable_canonical_redirect( string|false $redirect_url ): string|false {
+		if (
+			'1' === (string) get_query_var( self::QUERY_VAR_SW, '' )
+			|| '1' === (string) get_query_var( self::QUERY_VAR_MANIFEST, '' )
+		) {
+			return false;
+		}
+
+		return $redirect_url;
 	}
 
 	/**

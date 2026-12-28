@@ -131,7 +131,28 @@ final class SwRouterTest extends TestCase {
 
 		$this->assertArrayHasKey( 'init', $GLOBALS['optinotify_test_hooks']['action'] );
 		$this->assertArrayHasKey( 'template_redirect', $GLOBALS['optinotify_test_hooks']['action'] );
+		$this->assertArrayHasKey( 0, $GLOBALS['optinotify_test_hooks']['action']['template_redirect'] );
+		$this->assertSame(
+			array( SW_Router::class, 'maybe_serve_endpoint' ),
+			$GLOBALS['optinotify_test_hooks']['action']['template_redirect'][0][0]['callback']
+		);
 		$this->assertArrayHasKey( 'query_vars', $GLOBALS['optinotify_test_hooks']['filter'] );
+		$this->assertArrayHasKey( 'redirect_canonical', $GLOBALS['optinotify_test_hooks']['filter'] );
+
+		// Canonical redirect passes through for normal URLs.
+		$this->assertSame(
+			'https://example.test/sample-post/',
+			apply_filters( 'redirect_canonical', 'https://example.test/sample-post/' )
+		);
+
+		// Canonical redirect is cancelled when optinotify_sw=1 is set.
+		$GLOBALS['optinotify_test_query_vars'] = array( SW_Router::QUERY_VAR_SW => '1' );
+		$this->assertFalse( apply_filters( 'redirect_canonical', 'https://example.test/optinotify-sw.js/' ) );
+
+		// Canonical redirect is cancelled when optinotify_manifest=1 is set.
+		$GLOBALS['optinotify_test_query_vars'] = array( SW_Router::QUERY_VAR_MANIFEST => '1' );
+		$this->assertFalse( apply_filters( 'redirect_canonical', 'https://example.test/optinotify-manifest.json/' ) );
+		$GLOBALS['optinotify_test_query_vars'] = array();
 
 		SW_Router::register_rewrites();
 		$this->assertCount( 2, $GLOBALS['optinotify_test_rewrite_rules'] );
