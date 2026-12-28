@@ -24,7 +24,7 @@ Primary validation environment is `nokshio.com` (local Lerd WordPress 7 + WooCom
 3. **Analytics & Attribution:** KPI cards, time-series performance chart, per-campaign table, error/invalid-token log, CSV export, and 7-day default (configurable) last-click WooCommerce order/revenue attribution using an HMAC-signed `HttpOnly` cookie.
 4. **Cross-Platform Web Push:** Full support for Desktop & Android (Chrome, Edge, Firefox, Brave) and iOS/iPadOS Safari 16.4+ PWA (with an admin-toggleable "Add to Home Screen" guide and optional fallback `manifest.json`).
 5. **Zero Site Breakage & Self-Diagnostics:** Isolated `/optinotify-sw.js` with `Service-Worker-Allowed: /` and `Cache-Control: no-store`, fully asynchronous Action Scheduler dispatch, health checks (root SW conflicts, HTTPS, live OAuth check, Action Scheduler, REST reachability), and copyable LiteSpeed Cache & Cloudflare Pro bypass rules.
-6. **GitHub Auto-Updates:** Ship `yahnis-elsts/plugin-update-checker` v5 pointed at `https://github.com/noor-siddiqui/OptiNotify` (`main`), matching sibling plugins (`optiMessage`, `opti-analytics`).
+6. **GitHub Auto-Updates:** Ship `yahnis-elsts/plugin-update-checker` v5 configured with `enableReleaseAssets()` pointed at `https://github.com/noor-siddiqui/OptiNotify`. GitHub Actions (`.github/workflows/release.yml`) builds a self-contained `optinotify.zip` on `v*` tags (running `composer install --no-dev` and `npm ci && npm run build`) and attaches it to the GitHub Release, keeping `main` clean of `vendor/` and compiled JS/SW artifacts.
 
 ### Non-Goals (v1.0)
 - Third-party push relay SaaS or non-FCM transports (OneSignal, legacy Safari APNs).
@@ -46,6 +46,7 @@ Primary validation environment is `nokshio.com` (local Lerd WordPress 7 + WooCom
 - **Naming:** Strict OOP under `OptiNotify\` namespace; `optinotify_` prefix for hooks, options, DB tables, and shortcodes; text domain `optinotify`.
 - **Transport:** FCM HTTP v1 (`POST https://fcm.googleapis.com/v1/projects/{project_id}/messages:send`), OAuth 2.0 JWT RS256 bearer token (`scope: https://www.googleapis.com/auth/firebase.messaging`), cached in a WP transient for 50 minutes (`3000` seconds).
 - **Frontend JS:** Locally bundled via `esbuild` into `assets/js/optinotify-client.js` and `assets/sw/optinotify-sw.js`.
+- **Distribution:** GitHub Actions (`.github/workflows/release.yml`) compiles JS/SW bundles and installs production Composer dependencies (`composer install --no-dev`), attaching `optinotify.zip` to GitHub Releases (`v*` tags). `main` stays clean of `vendor/` and built artifacts.
 - **Privacy & Uninstall:** GDPR Personal Data Exporter & Eraser for `user_id`-linked subscribers; `uninstall.php` deletes tables/options/transients **only** if "Delete all data on uninstall" is explicitly enabled (defaults to `false`).
 
 ---
@@ -53,7 +54,7 @@ Primary validation environment is `nokshio.com` (local Lerd WordPress 7 + WooCom
 ## 4. Approaches Considered
 
 ### Approach A: WordPress-Native PHP Admin + Minimal `esbuild` Bundle (Selected)
-- **Backend (`includes/`):** Strict OOP PHP 8.0+ (`OptiNotify\`), matching `optiMessage` conventions. Uses WooCommerce's Action Scheduler when active, with `woocommerce/action-scheduler` bundled as a Composer fallback when WooCommerce is inactive. PUC v5 wired to GitHub.
+- **Backend (`includes/`):** Strict OOP PHP 8.0+ (`OptiNotify\`), matching `optiMessage` conventions. Uses WooCommerce's Action Scheduler when active, with `woocommerce/action-scheduler` bundled as a Composer fallback when WooCommerce is inactive. PUC v5 wired to GitHub Release assets (`enableReleaseAssets()`) built by GitHub Actions.
 - **Frontend & SW (`assets/`):** Minimal `esbuild` pipeline compiles `assets/src/client.js` (modular `firebase/app` + `firebase/messaging` + opt-in UX) and `assets/src/sw.js` (background push + click tracking) into self-contained files in `assets/js/optinotify-client.js` and `assets/sw/optinotify-sw.js`.
 - **Admin UI (`admin/`):** Native WordPress admin pages (`WP_List_Table` for campaigns/logs, WP Settings API, Media Library picker, vanilla JS for Desktop/Android/iOS live preview cards, bundled lightweight chart for analytics).
 - **Trade-offs:** Smallest dependency surface, fastest to build and keep 100% WPCS-clean, aligns directly with `optiMessage`. Standard WP page navigation between admin tabs instead of SPA transitions.
@@ -72,6 +73,9 @@ Primary validation environment is `nokshio.com` (local Lerd WordPress 7 + WooCom
 ### 5.1 Directory & Class Structure
 ```text
 optinotify/
+├── .github/
+│   └── workflows/
+│       └── release.yml             # GitHub Actions: composer --no-dev, npm ci && build, attach optinotify.zip to v* releases
 ├── optinotify.php                  # Plugin headers, constants, autoloader, Action Scheduler + PUC bootstrap
 ├── uninstall.php                   # Opt-in cleanup of tables, options, transients, scheduled actions
 ├── composer.json                   # WPCS/PHPCS dev tooling, action-scheduler fallback, PSR-4 autoload
@@ -126,8 +130,11 @@ optinotify/
 3. **HMAC & Hashing:**
    - Separate HKDF key (`info = 'optinotify-hmac-v1'`) for `hash_hmac( 'sha256', "{$campaign_id}.{$subscriber_id}", $key )`, verified with `hash_equals()`.
    - Device tokens stored as `token_hash = hash( 'sha256', $token )` (`UNIQUE KEY`) + `token_encrypted = Crypto::encrypt( $token )`.
-4. **Firebase Public Web Config (Decision — Our Call):**
-   - Settings store public Firebase Web App config (`apiKey`, `projectId`, `messagingSenderId`, `appId`) and Web Push `vapidKey` in `optinotify_settings` so the browser can mint FCM tokens via the bundled Firebase Messaging SDK.
+4. **Admin Firebase Configuration Inputs (Settings → Firebase):**
+   An admin provides exactly three items from the Firebase Console:
+   1. **Service Account JSON** *(Project Settings → Service accounts → Generate new private key)* — uploaded/pasted and stored encrypted in `optinotify_fcm_credentials` (`autoload = false`), or overridden read-only via `OPTINOTIFY_FCM_JSON_PATH` / `OPTINOTIFY_FCM_JSON_BASE64` in `wp-config.php`.
+   2. **Firebase Web App Config** *(Project Settings → General → Your apps → Web app)* — `apiKey`, `projectId`, `messagingSenderId`, and `appId`, stored in `optinotify_settings`. Includes a convenience paste/auto-parse field for the raw `firebaseConfig` snippet, and cross-checks `projectId` against the Service Account `project_id`.
+   3. **Web Push VAPID Public Key** *(Project Settings → Cloud Messaging → Web Push certificates → Key pair)* — stored in `optinotify_settings` for browser FCM token registration.
 
 ### 5.3 Database Schema (`dbDelta`-Compatible)
 ```sql
@@ -233,21 +240,22 @@ CREATE TABLE {$wpdb->prefix}optinotify_events (
 }
 ```
 - **Test Pushes (Decision — Our Call):** Omit `campaign_id`, `subscriber_id`, and `event_sig` (or pass `data.is_test = "1"`) so `sw.js` skips `POST /event` click tracking on test notifications.
-- Classifies responses:
+- **Concurrent Batch Delivery (`FCM_V1::send_batch()`):** Targets **tens of thousands+ subscribers** without hitting PHP execution limits. Sends each batch (50–100 tokens) concurrently via `curl_multi_*` (capped at 20 concurrent connections per batch), reusing the cached OAuth 2.0 bearer token. Falls back automatically to sequential `wp_remote_post()` if `curl_multi_init` is unavailable.
+- Classifies each response:
   - `200`: `sent`
   - `404` (`UNREGISTERED`) or `400` (`INVALID_ARGUMENT`): `stale` (triggers subscriber auto-pruning)
   - `429` or `5xx`: `retryable` (triggers exponential backoff retry)
   - Other `4xx`: `failed` (logged to `optinotify_events` with `error_code`)
 
 ### 5.5 Asynchronous Queueing & Batching (`OptiNotify\Queue`)
+- **Scale Target:** Tens of thousands+ subscribers, **100% background** — admins never need to keep the browser tab open.
 - Uses Action Scheduler (`as_enqueue_async_action` / `as_schedule_single_action`), bundled via `woocommerce/action-scheduler` when WooCommerce is inactive, with WP-Cron fallback if Action Scheduler is unavailable.
-- **Dispatch Flow:**
-  1. Campaign transitions to `queued` (or scheduled action fires at `scheduled_at`).
-  2. Dispatcher persists `max_subscriber_id` and `last_subscriber_id` cursor in a campaign option map (`optinotify_campaign_cursors`, `autoload = false`) so Pause → Resume never re-sends to already-dispatched subscribers and mid-send signups do not skew progress (Decision — Our Call).
-  3. Dispatcher queries active subscribers matching `target_topics` (`id > $last_id AND id <= $max_id`, limit `batch_size` configurable 50–100, default 50), scheduling a batch action per chunk and updating `total_queued`.
-  4. Each batch action verifies campaign status is still `sending`/`queued` (respecting Pause/Cancel), decrypts tokens, sends via `FCM_V1`, increments `total_sent`/`total_failed`, logs `sent`/`failed` events, and marks `UNREGISTERED`/`INVALID_ARGUMENT` subscribers `status = 'stale'`.
-  5. Retryable (`429`/`5xx`) items are re-enqueued by `subscriber_id` (never raw token in queue args) with exponential backoff (60s, 300s, 900s; max 3 attempts).
-  6. When the final batch finishes, campaign status transitions to `completed` and its cursor entry is cleared.
+- **Chained Background Dispatch Flow:**
+  1. Clicking "Send Now" or a trigger firing only inserts the campaign row (`status = 'queued'`) and enqueues **one** initial Action Scheduler cursor action (or schedules it for `scheduled_at`).
+  2. On the first run, the worker snapshots `max_subscriber_id` and persists `{ last_subscriber_id, max_subscriber_id }` in `optinotify_campaign_cursors` (`autoload = false`) so Pause → Resume never re-sends to already-dispatched subscribers and mid-send signups do not skew progress (Decision — Our Call).
+  3. Each Action Scheduler run verifies campaign status is still `sending`/`queued` (respecting Pause/Cancel), fetches **one** cursor batch (`id > $last_id AND id <= $max_id`, limit `batch_size` configurable 50–100, default 50) matching `target_topics`, decrypts tokens, dispatches concurrently via `FCM_V1::send_batch()`, updates `total_queued`/`total_sent`/`total_failed`, logs `sent`/`failed` events, marks `UNREGISTERED`/`INVALID_ARGUMENT` subscribers `status = 'stale'`, advances `last_subscriber_id`, and **enqueues the next cursor batch** (preventing memory/timeout spikes even at 100k+ subscribers).
+  4. Retryable (`429`/`5xx`) items are re-enqueued by `subscriber_id` (never raw token in queue args) with exponential backoff (60s, 300s, 900s; max 3 attempts).
+  5. When no rows remain (`id > $last_id AND id <= $max_id` is empty), campaign status transitions to `completed` and its cursor entry is cleared.
 - **Data Retention:** Daily scheduled action purges `optinotify_events` rows older than the configured retention window (default 90 days; 0 disables auto-purge).
 
 ### 5.6 REST API (`optinotify/v1`) & Cache-Safe Attribution (`OptiNotify\REST_API`)
@@ -290,6 +298,7 @@ CREATE TABLE {$wpdb->prefix}optinotify_events (
 - **Attribution (HPOS-safe; Decision — Our Call for checkout capture):**
   - During checkout creation (`woocommerce_checkout_create_order` for Classic and `woocommerce_store_api_checkout_order_processed` for Block Checkout), capture `$_COOKIE['optinotify_attr']`, verify its HMAC signature, and persist it on the order as `_optinotify_attr_pending` meta so async webhook-based payment gateways still attribute cleanly without a browser cookie.
   - Finalize attribution once on paid statuses (`woocommerce_order_status_processing`, `woocommerce_order_status_completed`, with `woocommerce_thankyou` fallback for gateways that render thank-you after paid transition). Check `_optinotify_attributed` for idempotency, record `attributed` event in `optinotify_events` with `order_id` and `revenue = $order->get_total()`, increment `total_revenue` on the campaign, and store `_optinotify_attributed = $campaign_id`.
+  - **v1 Scope:** Tracks **gross attributed revenue** (`$order->get_total()`, no refund/cancellation reversals) and leaves the attribution cookie intact so any paid order within the 7-day window credits the campaign.
 - **Dashboard:** KPI cards (Active Subscribers, Stale/Unsubscribed, Total Sent, Delivery Success Rate, Total Clicks, CTR %, Attributed Orders, Total Revenue), time-series chart, per-campaign table, error/invalid-token log, and streaming CSV export (`manage_options` + nonce).
 
 ### 5.10 Diagnostics & Privacy (`Diagnostics`, `Privacy`)
