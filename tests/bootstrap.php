@@ -1007,3 +1007,242 @@ if ( ! function_exists( 'esc_attr__' ) ) {
 		return esc_attr( __( $text, $domain ) );
 	}
 }
+
+if ( ! function_exists( 'esc_html_e' ) ) {
+	function esc_html_e( string $text, string $domain = 'default' ): void {
+		echo esc_html__( $text, $domain );
+	}
+}
+
+if ( ! function_exists( '__return_true' ) ) {
+	function __return_true(): bool {
+		return true;
+	}
+}
+
+if ( ! function_exists( '__return_false' ) ) {
+	function __return_false(): bool {
+		return false;
+	}
+}
+
+$GLOBALS['optinotify_test_posts']      = array();
+$GLOBALS['optinotify_test_post_meta']  = array();
+$GLOBALS['optinotify_test_meta_boxes'] = array();
+$GLOBALS['optinotify_test_autosaves']  = array();
+$GLOBALS['optinotify_test_revisions']  = array();
+
+if ( ! function_exists( 'wp_unslash' ) ) {
+	function wp_unslash( string|array $value ): string|array {
+		if ( is_array( $value ) ) {
+			return array_map( 'wp_unslash', $value );
+		}
+		return stripslashes( $value );
+	}
+}
+
+if ( ! function_exists( 'wp_strip_all_tags' ) ) {
+	function wp_strip_all_tags( string $text, bool $remove_breaks = false ): string {
+		$text = preg_replace( '@<(script|style)[^>]*?>.*?</\\1>@si', '', $text ) ?? $text;
+		$text = strip_tags( $text );
+		if ( $remove_breaks ) {
+			$text = preg_replace( '/[\r\n\t ]+/', ' ', $text ) ?? $text;
+		}
+		return trim( $text );
+	}
+}
+
+if ( ! function_exists( 'wp_nonce_field' ) ) {
+	function wp_nonce_field( int|string $action = -1, string $name = '_wpnonce', bool $referer = true, bool $display = true ): string {
+		unset( $referer );
+		$nonce = wp_create_nonce( $action );
+		$field = '<input type="hidden" id="' . esc_attr( $name ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( $nonce ) . '" />';
+		if ( $display ) {
+			echo $field;
+		}
+		return $field;
+	}
+}
+
+if ( ! function_exists( 'add_meta_box' ) ) {
+	function add_meta_box( string $id, string $title, callable $callback, string|array|null $screen = null, string $context = 'advanced', string $priority = 'default', ?array $callback_args = null ): void {
+		$screens = is_array( $screen ) ? $screen : array( (string) $screen );
+		foreach ( $screens as $scr ) {
+			$GLOBALS['optinotify_test_meta_boxes'][ (string) $scr ][ $id ] = array(
+				'id'            => $id,
+				'title'         => $title,
+				'callback'      => $callback,
+				'context'       => $context,
+				'priority'      => $priority,
+				'callback_args' => $callback_args,
+			);
+		}
+	}
+}
+
+if ( ! function_exists( 'get_post_meta' ) ) {
+	function get_post_meta( int $post_id, string $key = '', bool $single = false ): mixed {
+		$meta = $GLOBALS['optinotify_test_post_meta'][ $post_id ] ?? array();
+		if ( '' === $key ) {
+			return $meta;
+		}
+		if ( ! array_key_exists( $key, $meta ) ) {
+			return $single ? '' : array();
+		}
+		return $single ? $meta[ $key ] : array( $meta[ $key ] );
+	}
+}
+
+if ( ! function_exists( 'update_post_meta' ) ) {
+	function update_post_meta( int $post_id, string $meta_key, mixed $meta_value, mixed $prev_value = '' ): int|bool {
+		unset( $prev_value );
+		do_action( 'update_post_meta', 1, $post_id, $meta_key, $meta_value );
+		$GLOBALS['optinotify_test_post_meta'][ $post_id ][ $meta_key ] = $meta_value;
+		do_action( 'updated_post_meta', 1, $post_id, $meta_key, $meta_value );
+		return true;
+	}
+}
+
+if ( ! function_exists( 'delete_post_meta' ) ) {
+	function delete_post_meta( int $post_id, string $meta_key, mixed $meta_value = '' ): bool {
+		unset( $meta_value );
+		unset( $GLOBALS['optinotify_test_post_meta'][ $post_id ][ $meta_key ] );
+		return true;
+	}
+}
+
+if ( ! function_exists( 'get_post' ) ) {
+	function get_post( int|object|null $post = null, string $output = OBJECT, string $filter = 'raw' ): object|array|null {
+		unset( $filter );
+		if ( is_object( $post ) ) {
+			return ARRAY_A === $output ? get_object_vars( $post ) : $post;
+		}
+		$post_id = (int) $post;
+		$row     = $GLOBALS['optinotify_test_posts'][ $post_id ] ?? null;
+		if ( null === $row ) {
+			return null;
+		}
+		if ( is_array( $row ) ) {
+			return ARRAY_A === $output ? $row : (object) $row;
+		}
+		return ARRAY_A === $output ? get_object_vars( $row ) : $row;
+	}
+}
+
+if ( ! function_exists( 'get_post_type' ) ) {
+	function get_post_type( int|object|null $post = null ): string|false {
+		$obj = get_post( $post );
+		if ( is_object( $obj ) && isset( $obj->post_type ) ) {
+			return (string) $obj->post_type;
+		}
+		return false;
+	}
+}
+
+if ( ! function_exists( 'get_post_status' ) ) {
+	function get_post_status( int|object|null $post = null ): string|false {
+		$obj = get_post( $post );
+		if ( is_object( $obj ) && isset( $obj->post_status ) ) {
+			return (string) $obj->post_status;
+		}
+		return false;
+	}
+}
+
+if ( ! function_exists( 'get_post_field' ) ) {
+	function get_post_field( string $field, int|object|null $post = null, string $context = 'display' ): string {
+		unset( $context );
+		$obj = get_post( $post );
+		if ( is_object( $obj ) && isset( $obj->$field ) ) {
+			return (string) $obj->$field;
+		}
+		return '';
+	}
+}
+
+if ( ! function_exists( 'wp_get_post_parent_id' ) ) {
+	function wp_get_post_parent_id( int|object $post ): int {
+		$obj = get_post( $post );
+		if ( is_object( $obj ) && isset( $obj->post_parent ) ) {
+			return (int) $obj->post_parent;
+		}
+		return 0;
+	}
+}
+
+if ( ! function_exists( 'get_permalink' ) ) {
+	function get_permalink( int|object $post = 0, bool $leavename = false ): string|false {
+		unset( $leavename );
+		$obj = get_post( $post );
+		if ( is_object( $obj ) ) {
+			if ( ! empty( $obj->permalink ) ) {
+				return (string) $obj->permalink;
+			}
+			$id = (int) ( $obj->ID ?? 0 );
+			if ( $id > 0 ) {
+				return home_url( '/?p=' . $id );
+			}
+		}
+		$id = is_int( $post ) ? $post : 0;
+		return $id > 0 ? home_url( '/?p=' . $id ) : false;
+	}
+}
+
+if ( ! function_exists( 'get_the_post_thumbnail_url' ) ) {
+	function get_the_post_thumbnail_url( int|object|null $post = null, string|array $size = 'post-thumbnail' ): string|false {
+		unset( $size );
+		$obj = get_post( $post );
+		if ( is_object( $obj ) && ! empty( $obj->thumbnail_url ) ) {
+			return (string) $obj->thumbnail_url;
+		}
+		return false;
+	}
+}
+
+if ( ! function_exists( 'wp_get_attachment_image_url' ) ) {
+	function wp_get_attachment_image_url( int $attachment_id, string|array $size = 'thumbnail', bool $icon = false ): string|false {
+		unset( $size, $icon );
+		if ( $attachment_id <= 0 ) {
+			return false;
+		}
+		$obj = get_post( $attachment_id );
+		if ( is_object( $obj ) && ! empty( $obj->guid ) ) {
+			return (string) $obj->guid;
+		}
+		return false;
+	}
+}
+
+if ( ! function_exists( 'wp_is_post_autosave' ) ) {
+	function wp_is_post_autosave( int|object $post ): int|false {
+		$id = is_object( $post ) ? (int) ( $post->ID ?? 0 ) : (int) $post;
+		return ! empty( $GLOBALS['optinotify_test_autosaves'][ $id ] ) ? $id : false;
+	}
+}
+
+if ( ! function_exists( 'wp_is_post_revision' ) ) {
+	function wp_is_post_revision( int|object $post ): int|false {
+		$id = is_object( $post ) ? (int) ( $post->ID ?? 0 ) : (int) $post;
+		return ! empty( $GLOBALS['optinotify_test_revisions'][ $id ] ) ? $id : false;
+	}
+}
+
+if ( ! function_exists( 'selected' ) ) {
+	function selected( mixed $selected, mixed $current = true, bool $display = true ): string {
+		$result = ( (string) $selected === (string) $current ) ? ' selected="selected"' : '';
+		if ( $display ) {
+			echo $result;
+		}
+		return $result;
+	}
+}
+
+if ( ! function_exists( 'checked' ) ) {
+	function checked( mixed $checked, mixed $current = true, bool $display = true ): string {
+		$result = ( (string) $checked === (string) $current ) ? ' checked="checked"' : '';
+		if ( $display ) {
+			echo $result;
+		}
+		return $result;
+	}
+}
