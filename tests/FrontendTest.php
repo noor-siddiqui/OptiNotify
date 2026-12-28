@@ -25,6 +25,7 @@ final class FrontendTest extends TestCase {
 		$GLOBALS['optinotify_test_localized_scripts'] = array();
 		$GLOBALS['optinotify_test_shortcodes']        = array();
 		$GLOBALS['optinotify_test_is_admin']          = false;
+		Frontend::reset_nav_bell_state();
 	}
 
 	public function test_script_loader_tag_adds_litespeed_and_cloudflare_excludes(): void {
@@ -149,11 +150,13 @@ final class FrontendTest extends TestCase {
 	}
 
 	public function test_nav_menu_filter_appends_bell_only_when_enabled(): void {
-		$items = '<li class="menu-item"><a href="/">Home</a></li>';
-		$args  = new stdClass();
+		$items        = '<li class="menu-item"><a href="/">Home</a></li>';
+		$primary_args = (object) array( 'theme_location' => 'primary' );
+		$footer_args  = (object) array( 'theme_location' => 'footer' );
+		$empty_args   = new stdClass();
 
 		update_option( 'optinotify_settings', array( 'bell_in_nav' => false ) );
-		$this->assertSame( $items, Frontend::filter_nav_menu_items( $items, $args ) );
+		$this->assertSame( $items, Frontend::filter_nav_menu_items( $items, $primary_args ) );
 
 		update_option(
 			'optinotify_settings',
@@ -162,10 +165,30 @@ final class FrontendTest extends TestCase {
 				'topics'      => array( 'news' => 'News' ),
 			)
 		);
-		$with_bell = Frontend::filter_nav_menu_items( $items, $args );
+
+		// Non-primary and missing theme_location menus must not receive the bell.
+		$this->assertSame( $items, Frontend::filter_nav_menu_items( $items, $footer_args ) );
+		$this->assertSame( $items, Frontend::filter_nav_menu_items( $items, $empty_args ) );
+
+		// Primary menu receives the bell once per request.
+		$with_bell = Frontend::filter_nav_menu_items( $items, $primary_args );
 		$this->assertStringStartsWith( $items, $with_bell );
 		$this->assertStringContainsString( 'optinotify-nav-item', $with_bell );
 		$this->assertStringContainsString( 'optinotify-bell', $with_bell );
+
+		// Subsequent matching menus in the same request must not duplicate the bell.
+		$header_args = (object) array( 'theme_location' => 'header-menu' );
+		$this->assertSame( $items, Frontend::filter_nav_menu_items( $items, $header_args ) );
+
+		// Filter `optinotify_nav_menu_locations` allows custom theme locations.
+		Frontend::reset_nav_bell_state();
+		add_filter(
+			'optinotify_nav_menu_locations',
+			static fn(): array => array( 'topbar' )
+		);
+		$this->assertSame( $items, Frontend::filter_nav_menu_items( $items, $primary_args ) );
+		$topbar_args = (object) array( 'theme_location' => 'topbar' );
+		$this->assertStringContainsString( 'optinotify-bell', Frontend::filter_nav_menu_items( $items, $topbar_args ) );
 	}
 
 	public function test_footer_containers_respect_optin_mode_and_ios_guide(): void {

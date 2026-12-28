@@ -342,9 +342,12 @@ import { getMessaging, getToken, deleteToken, isSupported } from 'firebase/messa
 		}
 
 		const swRegistration = await ensureServiceWorker();
+		if ( ! swRegistration ) {
+			throw new Error( 'Service worker registration unavailable' );
+		}
 		const token = await getToken( messaging, {
 			vapidKey: config.vapidKey,
-			serviceWorkerRegistration: swRegistration || undefined,
+			serviceWorkerRegistration: swRegistration,
 		} );
 
 		if ( ! token ) {
@@ -365,8 +368,9 @@ import { getMessaging, getToken, deleteToken, isSupported } from 'firebase/messa
 		if ( token ) {
 			await postUnsubscribe( token );
 		}
-		if ( messagingInstance ) {
-			await deleteToken( messagingInstance ).catch( () => false );
+		const messaging = messagingInstance || ( await ensureMessaging().catch( () => null ) );
+		if ( messaging ) {
+			await deleteToken( messaging ).catch( () => false );
 		}
 		storage.remove( STORAGE_KEYS.token );
 		syncAllWidgets();

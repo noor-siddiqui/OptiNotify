@@ -37,6 +37,22 @@ final class Frontend {
 	private static int $bell_instance = 0;
 
 	/**
+	 * Whether the bell widget has already been appended to a navigation menu in this request.
+	 *
+	 * @var bool
+	 */
+	private static bool $nav_bell_rendered = false;
+
+	/**
+	 * Reset the per-request navigation bell guard (useful in unit tests).
+	 *
+	 * @return void
+	 */
+	public static function reset_nav_bell_state(): void {
+		self::$nav_bell_rendered = false;
+	}
+
+	/**
 	 * Register frontend hooks and shortcode.
 	 *
 	 * @return void
@@ -309,19 +325,53 @@ final class Frontend {
 	}
 
 	/**
-	 * Append the bell widget item to navigation menus when `bell_in_nav` is enabled.
+	 * Append the bell widget item once to the first matching primary/header navigation menu
+	 * when `bell_in_nav` is enabled.
 	 *
 	 * @param string $items HTML list content for the menu items.
 	 * @param object $args  Arguments object passed to `wp_nav_menu()`.
 	 * @return string
 	 */
 	public static function filter_nav_menu_items( string $items, object $args ): string {
-		unset( $args );
+		if ( self::$nav_bell_rendered ) {
+			return $items;
+		}
 
 		$settings = self::get_settings();
 		if ( empty( $settings['bell_in_nav'] ) ) {
 			return $items;
 		}
+
+		/**
+		 * Filter the theme menu locations eligible to receive the OptiNotify bell item.
+		 *
+		 * @param array<int, string> $locations Allowed `theme_location` slugs.
+		 */
+		$allowed_locations = apply_filters(
+			'optinotify_nav_menu_locations',
+			array( 'primary', 'main-menu', 'header', 'header-menu' )
+		);
+
+		if ( ! is_array( $allowed_locations ) || empty( $allowed_locations ) ) {
+			return $items;
+		}
+
+		$allowed_locations = array_filter(
+			array_map(
+				static fn( mixed $loc ): string => is_string( $loc ) ? sanitize_key( $loc ) : '',
+				$allowed_locations
+			)
+		);
+
+		$location = isset( $args->theme_location ) && is_string( $args->theme_location )
+			? sanitize_key( $args->theme_location )
+			: '';
+
+		if ( '' === $location || ! in_array( $location, $allowed_locations, true ) ) {
+			return $items;
+		}
+
+		self::$nav_bell_rendered = true;
 
 		return $items . '<li class="menu-item optinotify-nav-item">' . self::render_bell_shortcode() . '</li>';
 	}
