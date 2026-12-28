@@ -54,6 +54,14 @@ if ( ! defined( 'MINUTE_IN_SECONDS' ) ) {
 	define( 'MINUTE_IN_SECONDS', 60 );
 }
 
+if ( ! defined( 'OBJECT' ) ) {
+	define( 'OBJECT', 'OBJECT' );
+}
+
+if ( ! defined( 'ARRAY_A' ) ) {
+	define( 'ARRAY_A', 'ARRAY_A' );
+}
+
 if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	// Left undefined by default; individual tests define it when exercising uninstall.php.
 }
@@ -104,6 +112,8 @@ $GLOBALS['optinotify_test_transient_expirations'] = array();
 $GLOBALS['optinotify_test_http_handler']          = null;
 $GLOBALS['optinotify_test_http_requests']         = array();
 $GLOBALS['optinotify_test_hooks']           = array();
+$GLOBALS['optinotify_test_as_actions']      = array();
+$GLOBALS['optinotify_test_wp_cron']         = array();
 $GLOBALS['optinotify_test_unscheduled']     = array();
 $GLOBALS['optinotify_test_rewrite_flushed'] = false;
 $GLOBALS['optinotify_test_dbdelta_queries'] = array();
@@ -386,6 +396,121 @@ if ( ! function_exists( 'as_unschedule_all_actions' ) ) {
 			'args'  => $args,
 			'group' => $group,
 		);
+	}
+}
+
+if ( ! function_exists( 'as_enqueue_async_action' ) ) {
+	function as_enqueue_async_action( string $hook, array $args = array(), string $group = '', bool $unique = false, int $priority = 10 ): int {
+		$id = count( $GLOBALS['optinotify_test_as_actions'] ) + 1;
+
+		$GLOBALS['optinotify_test_as_actions'][] = array(
+			'id'        => $id,
+			'type'      => 'async',
+			'timestamp' => null,
+			'interval'  => null,
+			'hook'      => $hook,
+			'args'      => $args,
+			'group'     => $group,
+			'unique'    => $unique,
+			'priority'  => $priority,
+		);
+
+		return $id;
+	}
+}
+
+if ( ! function_exists( 'as_schedule_single_action' ) ) {
+	function as_schedule_single_action( int $timestamp, string $hook, array $args = array(), string $group = '', bool $unique = false, int $priority = 10 ): int {
+		$id = count( $GLOBALS['optinotify_test_as_actions'] ) + 1;
+
+		$GLOBALS['optinotify_test_as_actions'][] = array(
+			'id'        => $id,
+			'type'      => 'single',
+			'timestamp' => $timestamp,
+			'interval'  => null,
+			'hook'      => $hook,
+			'args'      => $args,
+			'group'     => $group,
+			'unique'    => $unique,
+			'priority'  => $priority,
+		);
+
+		return $id;
+	}
+}
+
+if ( ! function_exists( 'as_schedule_recurring_action' ) ) {
+	function as_schedule_recurring_action( int $timestamp, int $interval_in_seconds, string $hook, array $args = array(), string $group = '', bool $unique = false, int $priority = 10 ): int {
+		$id = count( $GLOBALS['optinotify_test_as_actions'] ) + 1;
+
+		$GLOBALS['optinotify_test_as_actions'][] = array(
+			'id'        => $id,
+			'type'      => 'recurring',
+			'timestamp' => $timestamp,
+			'interval'  => $interval_in_seconds,
+			'hook'      => $hook,
+			'args'      => $args,
+			'group'     => $group,
+			'unique'    => $unique,
+			'priority'  => $priority,
+		);
+
+		return $id;
+	}
+}
+
+if ( ! function_exists( 'as_next_scheduled_action' ) ) {
+	function as_next_scheduled_action( string $hook, ?array $args = null, string $group = '' ): int|bool {
+		foreach ( $GLOBALS['optinotify_test_as_actions'] as $action ) {
+			if ( $action['hook'] !== $hook ) {
+				continue;
+			}
+			if ( '' !== $group && $action['group'] !== $group ) {
+				continue;
+			}
+			if ( null !== $args && $action['args'] !== $args ) {
+				continue;
+			}
+			return (int) ( $action['timestamp'] ?? time() );
+		}
+
+		return false;
+	}
+}
+
+if ( ! function_exists( 'wp_schedule_single_event' ) ) {
+	function wp_schedule_single_event( int $timestamp, string $hook, array $args = array(), bool $wp_error = false ): bool {
+		$GLOBALS['optinotify_test_wp_cron'][] = array(
+			'type'      => 'single',
+			'timestamp' => $timestamp,
+			'hook'      => $hook,
+			'args'      => $args,
+		);
+		return true;
+	}
+}
+
+if ( ! function_exists( 'wp_schedule_event' ) ) {
+	function wp_schedule_event( int $timestamp, string $recurrence, string $hook, array $args = array(), bool $wp_error = false ): bool {
+		$GLOBALS['optinotify_test_wp_cron'][] = array(
+			'type'       => 'recurring',
+			'timestamp'  => $timestamp,
+			'recurrence' => $recurrence,
+			'hook'       => $hook,
+			'args'       => $args,
+		);
+		return true;
+	}
+}
+
+if ( ! function_exists( 'wp_next_scheduled' ) ) {
+	function wp_next_scheduled( string $hook, array $args = array() ): int|false {
+		foreach ( $GLOBALS['optinotify_test_wp_cron'] as $event ) {
+			if ( $event['hook'] === $hook && $event['args'] === $args ) {
+				return (int) $event['timestamp'];
+			}
+		}
+		return false;
 	}
 }
 
