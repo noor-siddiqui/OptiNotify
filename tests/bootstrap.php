@@ -107,6 +107,11 @@ $GLOBALS['optinotify_test_hooks']           = array();
 $GLOBALS['optinotify_test_unscheduled']     = array();
 $GLOBALS['optinotify_test_rewrite_flushed'] = false;
 $GLOBALS['optinotify_test_dbdelta_queries'] = array();
+$GLOBALS['optinotify_test_home_url']        = 'https://example.test';
+$GLOBALS['optinotify_test_blogname']        = 'OptiNotify Test Site';
+$GLOBALS['optinotify_test_site_icon_url']   = '';
+$GLOBALS['optinotify_test_rewrite_rules']   = array();
+$GLOBALS['optinotify_test_query_vars']      = array();
 
 if ( ! class_exists( 'WP_Error' ) ) {
 	class WP_Error {
@@ -425,5 +430,122 @@ if ( ! function_exists( 'wp_clear_scheduled_hook' ) ) {
 			'group' => 'wp_cron',
 		);
 		return 0;
+	}
+}
+
+
+if ( ! function_exists( 'trailingslashit' ) ) {
+	function trailingslashit( string $value ): string {
+		return rtrim( $value, '/\\' ) . '/';
+	}
+}
+
+if ( ! function_exists( 'untrailingslashit' ) ) {
+	function untrailingslashit( string $value ): string {
+		return rtrim( $value, '/\\' );
+	}
+}
+
+if ( ! function_exists( 'wp_parse_url' ) ) {
+	function wp_parse_url( string $url, int $component = -1 ): mixed {
+		return parse_url( $url, $component );
+	}
+}
+
+if ( ! function_exists( 'home_url' ) ) {
+	function home_url( string $path = '', ?string $scheme = null ): string {
+		$url = untrailingslashit( (string) ( $GLOBALS['optinotify_test_home_url'] ?? 'https://example.test' ) );
+
+		if ( null !== $scheme && '' !== $scheme ) {
+			$url = preg_replace( '#^https?://#', $scheme . '://', $url ) ?? $url;
+		}
+
+		if ( '' !== $path ) {
+			$url .= '/' . ltrim( $path, '/' );
+		}
+
+		return $url;
+	}
+}
+
+if ( ! function_exists( 'add_query_arg' ) ) {
+	function add_query_arg( string|array $key, mixed $value = '', string $url = '' ): string {
+		if ( is_array( $key ) ) {
+			$url    = is_string( $value ) ? $value : '';
+			$params = $key;
+		} else {
+			$params = array( $key => $value );
+		}
+
+		$parts = parse_url( $url );
+		$query = array();
+		if ( isset( $parts['query'] ) ) {
+			parse_str( $parts['query'], $query );
+		}
+
+		foreach ( $params as $k => $v ) {
+			if ( null === $v || false === $v ) {
+				unset( $query[ $k ] );
+			} else {
+				$query[ $k ] = (string) $v;
+			}
+		}
+
+		$base = strtok( $url, '?' );
+		if ( false === $base ) {
+			$base = $url;
+		}
+
+		return empty( $query ) ? $base : $base . '?' . http_build_query( $query );
+	}
+}
+
+if ( ! function_exists( 'rest_url' ) ) {
+	function rest_url( string $path = '', string $scheme = 'rest' ): string {
+		$permalink_structure = (string) get_option( 'permalink_structure', '' );
+		$trimmed_path        = ltrim( $path, '/' );
+
+		if ( '' !== $permalink_structure ) {
+			return home_url( '/wp-json/' . $trimmed_path );
+		}
+
+		return add_query_arg( 'rest_route', '/' . $trimmed_path, home_url( '/' ) );
+	}
+}
+
+if ( ! function_exists( 'get_bloginfo' ) ) {
+	function get_bloginfo( string $show = '', string $filter = 'raw' ): string {
+		if ( 'name' === $show ) {
+			return (string) ( $GLOBALS['optinotify_test_blogname'] ?? 'OptiNotify Test Site' );
+		}
+		if ( 'url' === $show ) {
+			return home_url();
+		}
+		return '';
+	}
+}
+
+if ( ! function_exists( 'get_site_icon_url' ) ) {
+	function get_site_icon_url( int $size = 512, string $url = '', int $blog_id = 0 ): string {
+		$icon = (string) ( $GLOBALS['optinotify_test_site_icon_url'] ?? '' );
+		return '' !== $icon ? $icon : $url;
+	}
+}
+
+if ( ! function_exists( 'add_rewrite_rule' ) ) {
+	function add_rewrite_rule( string $regex, string|array $query, string $after = 'bottom' ): void {
+		$GLOBALS['optinotify_test_rewrite_rules'][] = array(
+			'regex' => $regex,
+			'query' => $query,
+			'after' => $after,
+		);
+	}
+}
+
+if ( ! function_exists( 'get_query_var' ) ) {
+	function get_query_var( string $query_var, mixed $default_value = '' ): mixed {
+		return array_key_exists( $query_var, $GLOBALS['optinotify_test_query_vars'] )
+			? $GLOBALS['optinotify_test_query_vars'][ $query_var ]
+			: $default_value;
 	}
 }
