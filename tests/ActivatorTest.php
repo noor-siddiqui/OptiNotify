@@ -71,6 +71,60 @@ final class ActivatorTest extends TestCase {
 		$this->assertSame( $first, $second );
 	}
 
+	public function test_plugin_init_wires_all_modules_and_guards_admin(): void {
+		$plugin = \OptiNotify\Plugin::instance();
+		$ref    = new ReflectionProperty( \OptiNotify\Plugin::class, 'initialized' );
+		$ref->setValue( $plugin, false );
+
+		$GLOBALS['optinotify_test_is_admin'] = false;
+		$GLOBALS['optinotify_test_hooks']    = array();
+		$loaded_instance                     = null;
+		add_action(
+			'optinotify_loaded',
+			static function ( $instance ) use ( &$loaded_instance ): void {
+				$loaded_instance = $instance;
+			}
+		);
+
+		$plugin->init();
+
+		$actions = $GLOBALS['optinotify_test_hooks']['action'] ?? array();
+		$filters = $GLOBALS['optinotify_test_hooks']['filter'] ?? array();
+
+		// Core / public modules.
+		$this->assertArrayHasKey( 'template_redirect', $actions );
+		$this->assertArrayHasKey( \OptiNotify\Queue::HOOK_PROCESS_BATCH, $actions );
+		$this->assertArrayHasKey( \OptiNotify\Queue::HOOK_PROCESS_RETRY, $actions );
+		$this->assertArrayHasKey( \OptiNotify\Queue::HOOK_PURGE_EVENTS, $actions );
+		$this->assertArrayHasKey( 'rest_api_init', $actions );
+		$this->assertArrayHasKey( 'transition_post_status', $actions );
+		$this->assertArrayHasKey( 'woocommerce_checkout_create_order', $actions );
+		$this->assertArrayHasKey( 'wp_privacy_personal_data_exporters', $filters );
+		$this->assertArrayHasKey( 'wp_privacy_personal_data_erasers', $filters );
+		$this->assertArrayHasKey( 'wp_enqueue_scripts', $actions );
+		$this->assertSame( $plugin, $loaded_instance );
+
+		// Admin modules must not hook outside is_admin().
+		$this->assertArrayNotHasKey( 'admin_menu', $actions );
+		$this->assertArrayNotHasKey( 'add_meta_boxes', $actions );
+
+		// Re-run under is_admin() = true.
+		$ref->setValue( $plugin, false );
+		$GLOBALS['optinotify_test_is_admin'] = true;
+		$GLOBALS['optinotify_test_hooks']    = array();
+
+		try {
+			$plugin->init();
+
+			$admin_actions = $GLOBALS['optinotify_test_hooks']['action'] ?? array();
+			$this->assertArrayHasKey( 'admin_menu', $admin_actions );
+			$this->assertArrayHasKey( 'add_meta_boxes', $admin_actions );
+		} finally {
+			$GLOBALS['optinotify_test_is_admin'] = false;
+			$ref->setValue( $plugin, true );
+		}
+	}
+
 	public function test_uninstall_retains_data_by_default(): void {
 		update_option( 'optinotify_settings', array( 'keep' => true ) );
 		update_option( 'optinotify_db_version', '1.0.0' );
@@ -113,5 +167,14 @@ final class ActivatorTest extends TestCase {
 		$this->assertFalse( get_option( 'optinotify_delete_on_uninstall', false ) );
 		$this->assertFalse( get_transient( 'optinotify_fcm_oauth_token' ) );
 		$this->assertNotEmpty( $GLOBALS['optinotify_test_unscheduled'] );
+		$unscheduled_hooks = array_values( array_unique( array_column( $GLOBALS['optinotify_test_unscheduled'], 'hook' ) ) );
+		$this->assertSame(
+			array(
+				\OptiNotify\Queue::HOOK_PROCESS_BATCH,
+				\OptiNotify\Queue::HOOK_PROCESS_RETRY,
+				\OptiNotify\Queue::HOOK_PURGE_EVENTS,
+			),
+			$unscheduled_hooks
+		);
 	}
 }

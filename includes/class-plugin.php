@@ -70,6 +70,19 @@ final class Plugin {
 		add_action( 'init', array( $this, 'load_textdomain' ) );
 		add_action( 'before_woocommerce_init', array( $this, 'declare_woocommerce_compatibility' ) );
 
+		SW_Router::init();
+		Queue::init();
+		REST_API::init();
+		Triggers::init();
+		Analytics::init();
+		Privacy::init();
+		Frontend::init();
+
+		if ( is_admin() ) {
+			Admin\Admin::init();
+			Admin\Metabox::init();
+		}
+
 		/**
 		 * Fires once OptiNotify core hooks are registered.
 		 *

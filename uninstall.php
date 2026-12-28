@@ -22,10 +22,9 @@ if ( ! get_option( 'optinotify_delete_on_uninstall', false ) ) {
 global $wpdb;
 
 $optinotify_hooks = array(
-	'optinotify_dispatch_batch',
-	'optinotify_retry_item',
+	'optinotify_process_batch',
+	'optinotify_process_retry',
 	'optinotify_purge_events',
-	'optinotify_scheduled_campaign',
 );
 
 foreach ( $optinotify_hooks as $optinotify_hook ) {
