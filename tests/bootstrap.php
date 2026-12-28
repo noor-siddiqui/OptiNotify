@@ -1246,3 +1246,135 @@ if ( ! function_exists( 'checked' ) ) {
 		return $result;
 	}
 }
+
+$GLOBALS['optinotify_test_wc_orders'] = array();
+
+if ( ! function_exists( 'wc_get_is_paid_statuses' ) ) {
+	function wc_get_is_paid_statuses(): array {
+		return array( 'processing', 'completed' );
+	}
+}
+
+if ( ! class_exists( 'WC_Order' ) ) {
+	class WC_Order {
+		private int $id;
+		private string $total;
+		private string $status;
+		/** @var array<string, mixed> */
+		private array $meta = array();
+		/** @var array<string, mixed> */
+		private array $saved_meta = array();
+		public int $save_meta_calls = 0;
+
+		public function __construct( array $props = array() ) {
+			$this->id         = (int) ( $props['id'] ?? 0 );
+			$this->total      = (string) ( $props['total'] ?? '0.00' );
+			$this->status     = (string) ( $props['status'] ?? 'pending' );
+			$initial_meta     = isset( $props['meta'] ) && is_array( $props['meta'] ) ? $props['meta'] : array();
+			$this->meta       = $initial_meta;
+			$this->saved_meta = $initial_meta;
+		}
+
+		public function get_id(): int {
+			return $this->id;
+		}
+
+		public function get_total( string $context = 'view' ): string {
+			unset( $context );
+			return $this->total;
+		}
+
+		public function set_total( string|float $total ): void {
+			$this->total = (string) $total;
+		}
+
+		public function get_status( string $context = 'view' ): string {
+			unset( $context );
+			return $this->status;
+		}
+
+		public function set_status( string $status ): void {
+			$this->status = $status;
+		}
+
+		public function has_status( string|array $status ): bool {
+			$statuses = is_array( $status ) ? $status : array( $status );
+			return in_array( $this->status, $statuses, true );
+		}
+
+		public function is_paid(): bool {
+			return $this->has_status( wc_get_is_paid_statuses() );
+		}
+
+		public function get_meta( string $key = '', bool $single = true, string $context = 'view' ): mixed {
+			unset( $context );
+			if ( '' === $key ) {
+				return $this->meta;
+			}
+			if ( ! array_key_exists( $key, $this->meta ) ) {
+				return $single ? '' : array();
+			}
+			return $single ? $this->meta[ $key ] : array( $this->meta[ $key ] );
+		}
+
+		public function get_saved_meta( string $key = '' ): mixed {
+			if ( '' === $key ) {
+				return $this->saved_meta;
+			}
+			return $this->saved_meta[ $key ] ?? '';
+		}
+
+		public function update_meta_data( string $key, mixed $value, int|string $meta_id = '' ): void {
+			unset( $meta_id );
+			$this->meta[ $key ] = $value;
+		}
+
+		public function delete_meta_data( string $key ): void {
+			unset( $this->meta[ $key ] );
+		}
+
+		public function save_meta_data(): void {
+			$this->saved_meta = $this->meta;
+			++$this->save_meta_calls;
+		}
+
+		public function save(): int {
+			$this->save_meta_data();
+			return $this->id;
+		}
+	}
+}
+
+if ( ! function_exists( 'wc_get_order' ) ) {
+	function wc_get_order( int $order_id ): ?WC_Order {
+		return $GLOBALS['optinotify_test_wc_orders'][ $order_id ] ?? null;
+	}
+}
+
+if ( ! function_exists( 'check_admin_referer' ) ) {
+	function check_admin_referer( int|string $action = -1, string $query_arg = '_wpnonce' ): int|false {
+		$nonce = '';
+		if ( isset( $_REQUEST[ $query_arg ] ) && is_string( $_REQUEST[ $query_arg ] ) ) {
+			$nonce = (string) wp_unslash( $_REQUEST[ $query_arg ] );
+		}
+		if ( '' === $nonce || false === wp_verify_nonce( $nonce, $action ) ) {
+			wp_die( 'Security check failed.', 403 );
+		}
+		return 1;
+	}
+}
+
+if ( ! function_exists( 'wp_die' ) ) {
+	function wp_die( string $message = '', string|int $title = '', string|array|int $args = array() ): never {
+		if ( is_array( $args ) && isset( $args['response'] ) ) {
+			$code = (int) $args['response'];
+		} elseif ( is_int( $args ) ) {
+			$code = $args;
+		} elseif ( is_int( $title ) ) {
+			$code = $title;
+		} else {
+			$code = 500;
+		}
+		throw new RuntimeException( $message, $code );
+	}
+}
