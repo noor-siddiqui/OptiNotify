@@ -912,3 +912,98 @@ if ( ! function_exists( 'absint' ) ) {
 		return abs( (int) $maybeint );
 	}
 }
+
+$GLOBALS['optinotify_test_enqueued_styles']    = array();
+$GLOBALS['optinotify_test_enqueued_scripts']   = array();
+$GLOBALS['optinotify_test_localized_scripts']  = array();
+$GLOBALS['optinotify_test_shortcodes']         = array();
+$GLOBALS['optinotify_test_is_admin']           = false;
+
+if ( ! function_exists( 'is_admin' ) ) {
+	function is_admin(): bool {
+		return ! empty( $GLOBALS['optinotify_test_is_admin'] );
+	}
+}
+
+if ( ! function_exists( 'wp_enqueue_style' ) ) {
+	function wp_enqueue_style( string $handle, string $src = '', array $deps = array(), string|bool|null $ver = false, string $media = 'all' ): void {
+		$GLOBALS['optinotify_test_enqueued_styles'][ $handle ] = array(
+			'src'   => $src,
+			'deps'  => $deps,
+			'ver'   => $ver,
+			'media' => $media,
+		);
+	}
+}
+
+if ( ! function_exists( 'wp_enqueue_script' ) ) {
+	function wp_enqueue_script( string $handle, string $src = '', array $deps = array(), string|bool|null $ver = false, array|bool $args = false ): void {
+		$GLOBALS['optinotify_test_enqueued_scripts'][ $handle ] = array(
+			'src'  => $src,
+			'deps' => $deps,
+			'ver'  => $ver,
+			'args' => $args,
+		);
+	}
+}
+
+if ( ! function_exists( 'wp_localize_script' ) ) {
+	function wp_localize_script( string $handle, string $object_name, array $l10n ): bool {
+		$GLOBALS['optinotify_test_localized_scripts'][ $handle ][ $object_name ] = $l10n;
+		return true;
+	}
+}
+
+if ( ! function_exists( 'add_shortcode' ) ) {
+	function add_shortcode( string $tag, callable|array|string $callback ): void {
+		$GLOBALS['optinotify_test_shortcodes'][ $tag ] = $callback;
+	}
+}
+
+if ( ! function_exists( 'shortcode_atts' ) ) {
+	function shortcode_atts( array $pairs, array|string $atts, string $shortcode = '' ): array {
+		unset( $shortcode );
+		$atts = (array) $atts;
+		$out  = array();
+		foreach ( $pairs as $name => $default ) {
+			if ( array_key_exists( $name, $atts ) ) {
+				$out[ $name ] = $atts[ $name ];
+			} else {
+				$out[ $name ] = $default;
+			}
+		}
+		return $out;
+	}
+}
+
+if ( ! function_exists( 'esc_html' ) ) {
+	function esc_html( string $text ): string {
+		return htmlspecialchars( $text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8' );
+	}
+}
+
+if ( ! function_exists( 'esc_attr' ) ) {
+	function esc_attr( string $text ): string {
+		return htmlspecialchars( $text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8' );
+	}
+}
+
+if ( ! function_exists( 'esc_url' ) ) {
+	function esc_url( string $url, ?array $protocols = null ): string {
+		unset( $protocols );
+		$sanitized = esc_url_raw( $url );
+		return htmlspecialchars( $sanitized, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8' );
+	}
+}
+
+if ( ! function_exists( 'esc_html__' ) ) {
+	function esc_html__( string $text, string $domain = 'default' ): string {
+		return esc_html( __( $text, $domain ) );
+	}
+}
+
+if ( ! function_exists( 'esc_attr__' ) ) {
+	function esc_attr__( string $text, string $domain = 'default' ): string {
+		return esc_attr( __( $text, $domain ) );
+	}
+}

@@ -1,0 +1,529 @@
+/* OptiNotify Public Frontend Styles */
+
+.optinotify-sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
+}
+
+.optinotify-bell[hidden],
+.optinotify-bell__popover[hidden],
+.optinotify-bell__message[hidden],
+.optinotify-bell__unsubscribe-btn[hidden],
+.optinotify-prompt[hidden],
+.optinotify-ios-guide[hidden] {
+	display: none !important;
+}
+
+.optinotify-bell,
+.optinotify-prompt,
+.optinotify-ios-guide {
+	--optinotify-accent: #2563eb;
+	--optinotify-accent-hover: #1d4ed8;
+	--optinotify-bg: #ffffff;
+	--optinotify-surface: #f8fafc;
+	--optinotify-text: #0f172a;
+	--optinotify-muted: #64748b;
+	--optinotify-border: #e2e8f0;
+	--optinotify-danger: #dc2626;
+	--optinotify-success: #16a34a;
+	--optinotify-radius: 12px;
+	--optinotify-shadow: 0 18px 45px rgba(15, 23, 42, 0.16);
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, sans-serif;
+	color: var(--optinotify-text);
+	box-sizing: border-box;
+}
+
+.optinotify-bell *,
+.optinotify-prompt *,
+.optinotify-ios-guide * {
+	box-sizing: border-box;
+}
+
+/* Buttons */
+.optinotify-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	padding: 9px 16px;
+	border-radius: 8px;
+	border: 1px solid transparent;
+	font-size: 14px;
+	font-weight: 600;
+	line-height: 1.25;
+	cursor: pointer;
+	transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.optinotify-btn:focus-visible,
+.optinotify-bell__toggle:focus-visible,
+.optinotify-prompt__close:focus-visible,
+.optinotify-ios-guide__close:focus-visible {
+	outline: 2px solid var(--optinotify-accent);
+	outline-offset: 2px;
+}
+
+.optinotify-btn:disabled {
+	opacity: 0.6;
+	cursor: not-allowed;
+}
+
+.optinotify-btn--primary {
+	background-color: var(--optinotify-accent);
+	color: #ffffff;
+}
+
+.optinotify-btn--primary:hover:not(:disabled) {
+	background-color: var(--optinotify-accent-hover);
+}
+
+.optinotify-btn--secondary {
+	background-color: var(--optinotify-surface);
+	border-color: var(--optinotify-border);
+	color: var(--optinotify-text);
+}
+
+.optinotify-btn--secondary:hover:not(:disabled) {
+	background-color: var(--optinotify-border);
+}
+
+.optinotify-btn--link {
+	background: transparent;
+	border: 0;
+	padding: 4px 0;
+	color: var(--optinotify-muted);
+	font-size: 13px;
+	font-weight: 500;
+	text-decoration: underline;
+}
+
+.optinotify-btn--link:hover:not(:disabled) {
+	color: var(--optinotify-danger);
+}
+
+/* Bell Widget */
+.optinotify-bell {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+}
+
+.optinotify-bell__toggle {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 40px;
+	height: 40px;
+	padding: 0;
+	border: 1px solid var(--optinotify-border);
+	border-radius: 9999px;
+	background: var(--optinotify-bg);
+	color: var(--optinotify-text);
+	cursor: pointer;
+	transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.optinotify-bell__toggle:hover {
+	background: var(--optinotify-surface);
+}
+
+.optinotify-bell__badge {
+	position: absolute;
+	top: 7px;
+	right: 8px;
+	width: 8px;
+	height: 8px;
+	border-radius: 9999px;
+	background: var(--optinotify-muted);
+	border: 2px solid var(--optinotify-bg);
+}
+
+.optinotify-bell__badge.is-active {
+	background: var(--optinotify-success);
+}
+
+.optinotify-bell__popover {
+	position: absolute;
+	top: calc(100% + 10px);
+	width: 320px;
+	max-width: calc(100vw - 24px);
+	background: var(--optinotify-bg);
+	border: 1px solid var(--optinotify-border);
+	border-radius: var(--optinotify-radius);
+	box-shadow: var(--optinotify-shadow);
+	padding: 16px;
+	z-index: 99990;
+	text-align: left;
+}
+
+.optinotify-bell--align-right .optinotify-bell__popover {
+	right: 0;
+}
+
+.optinotify-bell--align-left .optinotify-bell__popover {
+	left: 0;
+}
+
+.optinotify-bell__header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-bottom: 12px;
+}
+
+.optinotify-bell__title {
+	font-size: 15px;
+	font-weight: 700;
+}
+
+.optinotify-bell__status {
+	font-size: 11px;
+	font-weight: 600;
+	padding: 2px 8px;
+	border-radius: 9999px;
+	background: var(--optinotify-surface);
+	color: var(--optinotify-muted);
+}
+
+.optinotify-bell__status[data-optinotify-status="subscribed"] {
+	background: #dcfce7;
+	color: #166534;
+}
+
+.optinotify-bell__status[data-optinotify-status="blocked"] {
+	background: #fee2e2;
+	color: #991b1b;
+}
+
+.optinotify-bell__actions {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-bottom: 12px;
+}
+
+.optinotify-bell__actions .optinotify-btn {
+	width: 100%;
+}
+
+.optinotify-bell__message {
+	margin: 0;
+	font-size: 12px;
+	color: var(--optinotify-success);
+}
+
+.optinotify-bell__message.is-error {
+	color: var(--optinotify-danger);
+}
+
+.optinotify-bell__section-title {
+	font-size: 11px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--optinotify-muted);
+	margin: 0 0 8px;
+}
+
+.optinotify-bell__topics {
+	border: 0;
+	border-top: 1px solid var(--optinotify-border);
+	margin: 0 0 12px;
+	padding: 12px 0 0;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.optinotify-bell__topic,
+.optinotify-prompt__topic {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 13px;
+	cursor: pointer;
+	user-select: none;
+}
+
+.optinotify-bell__recent-wrap {
+	border-top: 1px solid var(--optinotify-border);
+	padding-top: 12px;
+}
+
+.optinotify-bell__recent {
+	max-height: 220px;
+	overflow-y: auto;
+}
+
+.optinotify-bell__empty {
+	margin: 0;
+	font-size: 13px;
+	color: var(--optinotify-muted);
+}
+
+.optinotify-bell__recent-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.optinotify-bell__recent-link {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 8px;
+	border-radius: 8px;
+	text-decoration: none;
+	color: inherit;
+	background: var(--optinotify-surface);
+	transition: background-color 0.15s ease;
+}
+
+a.optinotify-bell__recent-link:hover {
+	background: var(--optinotify-border);
+}
+
+.optinotify-bell__recent-img {
+	flex-shrink: 0;
+	width: 40px;
+	height: 40px;
+	border-radius: 6px;
+	object-fit: cover;
+}
+
+.optinotify-bell__recent-copy {
+	min-width: 0;
+}
+
+.optinotify-bell__recent-title {
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 1.3;
+}
+
+.optinotify-bell__recent-body {
+	font-size: 12px;
+	color: var(--optinotify-muted);
+	margin-top: 2px;
+	line-height: 1.35;
+}
+
+.optinotify-bell__recent-time {
+	display: block;
+	font-size: 11px;
+	color: var(--optinotify-muted);
+	margin-top: 4px;
+}
+
+.optinotify-bell__footer {
+	margin-top: 10px;
+	display: flex;
+	justify-content: flex-end;
+}
+
+/* Slide-In & Modal Opt-In Prompt */
+.optinotify-prompt--slide-in {
+	position: fixed;
+	right: 20px;
+	bottom: 20px;
+	z-index: 99995;
+	width: 380px;
+	max-width: calc(100vw - 24px);
+}
+
+.optinotify-prompt--modal {
+	position: fixed;
+	inset: 0;
+	z-index: 99995;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 16px;
+}
+
+.optinotify-prompt__backdrop {
+	position: absolute;
+	inset: 0;
+	background: rgba(15, 23, 42, 0.5);
+}
+
+.optinotify-prompt__card,
+.optinotify-ios-guide__card {
+	position: relative;
+	width: 100%;
+	max-width: 420px;
+	background: var(--optinotify-bg);
+	border: 1px solid var(--optinotify-border);
+	border-radius: var(--optinotify-radius);
+	box-shadow: var(--optinotify-shadow);
+	padding: 20px;
+	animation: optinotify-fade-up 0.22s ease-out;
+}
+
+.optinotify-prompt__close,
+.optinotify-ios-guide__close {
+	position: absolute;
+	top: 10px;
+	right: 12px;
+	background: transparent;
+	border: 0;
+	font-size: 22px;
+	line-height: 1;
+	color: var(--optinotify-muted);
+	cursor: pointer;
+	padding: 4px;
+}
+
+.optinotify-prompt__head,
+.optinotify-ios-guide__head {
+	display: flex;
+	align-items: flex-start;
+	gap: 14px;
+	padding-right: 24px;
+}
+
+.optinotify-prompt__icon,
+.optinotify-ios-guide__icon {
+	flex-shrink: 0;
+	border-radius: 10px;
+	object-fit: cover;
+}
+
+.optinotify-prompt__icon-fallback {
+	flex-shrink: 0;
+	width: 48px;
+	height: 48px;
+	border-radius: 10px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: #eff6ff;
+	color: var(--optinotify-accent);
+}
+
+.optinotify-prompt__title,
+.optinotify-ios-guide__title {
+	margin: 0;
+	font-size: 16px;
+	font-weight: 700;
+	line-height: 1.3;
+	color: var(--optinotify-text);
+}
+
+.optinotify-prompt__body,
+.optinotify-ios-guide__subtitle {
+	margin: 6px 0 0;
+	font-size: 13px;
+	line-height: 1.45;
+	color: var(--optinotify-muted);
+}
+
+.optinotify-prompt__topics {
+	border: 0;
+	margin: 14px 0 0;
+	padding: 12px 0 0;
+	border-top: 1px solid var(--optinotify-border);
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px 14px;
+}
+
+.optinotify-prompt__actions {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin-top: 16px;
+}
+
+.optinotify-prompt__actions .optinotify-btn {
+	flex: 1 1 0;
+}
+
+/* iOS Safari PWA Guide */
+.optinotify-ios-guide {
+	position: fixed;
+	left: 50%;
+	bottom: 16px;
+	transform: translateX(-50%);
+	width: calc(100vw - 24px);
+	max-width: 400px;
+	z-index: 99996;
+}
+
+.optinotify-ios-guide__steps {
+	margin: 14px 0 16px;
+	padding: 0;
+	list-style: none;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.optinotify-ios-guide__steps li {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	font-size: 13px;
+	line-height: 1.4;
+}
+
+.optinotify-ios-guide__step-icon {
+	flex-shrink: 0;
+	width: 28px;
+	height: 28px;
+	border-radius: 8px;
+	background: #eff6ff;
+	color: var(--optinotify-accent);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.optinotify-ios-guide__got-it {
+	width: 100%;
+}
+
+@keyframes optinotify-fade-up {
+	from {
+		opacity: 0;
+		transform: translateY(10px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+@media (max-width: 600px) {
+	.optinotify-prompt--slide-in {
+		right: 12px;
+		left: 12px;
+		bottom: 12px;
+		width: auto;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.optinotify-prompt__card,
+	.optinotify-ios-guide__card {
+		animation: none;
+	}
+
+	.optinotify-btn,
+	.optinotify-bell__toggle,
+	.optinotify-bell__recent-link {
+		transition: none;
+	}
+}
