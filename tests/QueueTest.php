@@ -536,4 +536,35 @@ final class QueueTest extends TestCase {
 		$this->assertSame( 'MALFORMED_PAYLOAD', $this->wpdb->events[1]['error_code'] );
 		$this->assertSame( 'completed', $this->wpdb->campaigns[40]['status'] );
 	}
+
+	public function test_enqueue_campaign_rejects_disallowed_statuses_and_allows_draft_and_scheduled(): void {
+		$disallowed_statuses = array( 'queued', 'sending', 'paused', 'completed', 'cancelled' );
+		$next_id             = 50;
+
+		foreach ( $disallowed_statuses as $status ) {
+			$this->seed_campaign( $next_id, array( 'status' => $status ) );
+			$GLOBALS['optinotify_test_as_actions'] = array();
+
+			$this->assertFalse( \OptiNotify\Queue::enqueue_campaign( $next_id ), "Expected enqueue_campaign() to reject status '{$status}'." );
+			$this->assertSame( $status, $this->wpdb->campaigns[ $next_id ]['status'] );
+			$this->assertCount( 0, $GLOBALS['optinotify_test_as_actions'] );
+			++$next_id;
+		}
+
+		// Allowed: 'draft'.
+		$this->seed_campaign( 60, array( 'status' => 'draft' ) );
+		$GLOBALS['optinotify_test_as_actions'] = array();
+		$this->assertTrue( \OptiNotify\Queue::enqueue_campaign( 60 ) );
+		$this->assertSame( 'queued', $this->wpdb->campaigns[60]['status'] );
+		$this->assertCount( 1, $GLOBALS['optinotify_test_as_actions'] );
+
+		// Allowed: 'scheduled' (unschedules prior batch job before re-queuing).
+		$this->seed_campaign( 61, array( 'status' => 'scheduled' ) );
+		$GLOBALS['optinotify_test_as_actions']  = array();
+		$GLOBALS['optinotify_test_unscheduled'] = array();
+		$this->assertTrue( \OptiNotify\Queue::enqueue_campaign( 61 ) );
+		$this->assertSame( 'queued', $this->wpdb->campaigns[61]['status'] );
+		$this->assertCount( 1, $GLOBALS['optinotify_test_as_actions'] );
+		$this->assertNotEmpty( $GLOBALS['optinotify_test_unscheduled'] );
+	}
 }

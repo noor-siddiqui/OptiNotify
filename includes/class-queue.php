@@ -124,6 +124,15 @@ final class Queue {
 			return false;
 		}
 
+		$status = (string) ( $campaign['status'] ?? '' );
+		if ( ! in_array( $status, array( 'draft', 'scheduled' ), true ) ) {
+			return false;
+		}
+
+		if ( 'scheduled' === $status ) {
+			self::unschedule_batch_actions( $campaign_id );
+		}
+
 		$timestamp = self::parse_future_utc_timestamp( $scheduled_at );
 
 		if ( null !== $timestamp ) {
