@@ -422,4 +422,55 @@ JS;
 		$this->assertStringContainsString( '/optinotify-manifest.json', $html );
 		$this->assertStringNotContainsString( '/optinotify-manifest.webmanifest', $html );
 	}
+
+	public function test_settings_firebase_tab_renders_setup_guide_open_when_unconfigured_and_collapsed_when_configured(): void {
+		$original_get = $_GET;
+		$_GET['tab']  = 'firebase';
+		try {
+			update_option( 'optinotify_settings', \OptiNotify\Activator::get_default_settings() );
+			delete_option( 'optinotify_fcm_credentials' );
+
+			ob_start();
+			Settings::render_page();
+			$unconfigured_html = (string) ob_get_clean();
+
+			$this->assertStringContainsString( 'class="optinotify-setup-guide" open="open"', $unconfigured_html );
+			$this->assertStringContainsString( 'https://console.firebase.google.com/', $unconfigured_html );
+			$this->assertStringContainsString( 'Create a Free Firebase Project', $unconfigured_html );
+			$this->assertStringContainsString( 'Get the Service Account JSON', $unconfigured_html );
+			$this->assertStringContainsString( 'Get the Web App Config', $unconfigured_html );
+			$this->assertStringContainsString( 'Generate the VAPID Public Key', $unconfigured_html );
+			$this->assertStringContainsString( 'OPTINOTIFY_FCM_JSON_PATH', $unconfigured_html );
+			$this->assertStringContainsString( 'OPTINOTIFY_FCM_JSON_BASE64', $unconfigured_html );
+
+			$sa_json = (string) wp_json_encode(
+				array(
+					'project_id'   => 'opti-test-proj',
+					'client_email' => 'svc@opti-test-proj.iam.gserviceaccount.com',
+					'private_key'  => "-----BEGIN PRIVATE KEY-----\nTEST\n-----END PRIVATE KEY-----\n",
+				)
+			);
+			$saved   = \OptiNotify\Crypto::save_service_account( $sa_json );
+			$this->assertTrue( $saved );
+
+			$configured                        = \OptiNotify\Activator::get_default_settings();
+			$configured['firebase_web_config'] = array(
+				'apiKey'            => 'AIzaSyTest',
+				'projectId'         => 'opti-test-proj',
+				'messagingSenderId' => '123456789',
+				'appId'             => '1:123456789:web:abcdef',
+			);
+			$configured['vapid_public_key']    = 'BTestVapidPublicKey123';
+			update_option( 'optinotify_settings', $configured );
+
+			ob_start();
+			Settings::render_page();
+			$configured_html = (string) ob_get_clean();
+
+			$this->assertStringContainsString( '<details class="optinotify-setup-guide">', $configured_html );
+			$this->assertStringNotContainsString( 'class="optinotify-setup-guide" open="open"', $configured_html );
+		} finally {
+			$_GET = $original_get;
+		}
+	}
 }

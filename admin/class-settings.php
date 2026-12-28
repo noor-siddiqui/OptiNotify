@@ -469,14 +469,77 @@ final class Settings {
 		$web_config = is_array( $settings['firebase_web_config'] ?? null ) ? $settings['firebase_web_config'] : array();
 		$mismatch   = self::has_project_id_mismatch( $settings );
 
-		$source_labels = array(
+		$source_labels       = array(
 			'constant_path'   => __( 'wp-config.php (OPTINOTIFY_FCM_JSON_PATH)', 'optinotify' ),
 			'constant_base64' => __( 'wp-config.php (OPTINOTIFY_FCM_JSON_BASE64)', 'optinotify' ),
 			'database'        => __( 'Encrypted database option', 'optinotify' ),
 			'none'            => __( 'Not configured', 'optinotify' ),
 		);
-		$badge_class   = 'none' === $source ? 'optinotify-badge-gray' : 'optinotify-badge-green';
+		$badge_class         = 'none' === $source ? 'optinotify-badge-gray' : 'optinotify-badge-green';
+		$is_fully_configured = 'none' !== $source
+			&& '' !== trim( (string) ( $web_config['apiKey'] ?? '' ) )
+			&& '' !== trim( (string) ( $web_config['projectId'] ?? '' ) )
+			&& '' !== trim( (string) ( $web_config['messagingSenderId'] ?? '' ) )
+			&& '' !== trim( (string) ( $web_config['appId'] ?? '' ) )
+			&& '' !== trim( (string) ( $settings['vapid_public_key'] ?? '' ) );
 		?>
+		<div class="optinotify-card optinotify-setup-guide-card">
+			<details class="optinotify-setup-guide"<?php echo $is_fully_configured ? '' : ' open="open"'; ?>>
+				<summary>
+					<span class="dashicons dashicons-editor-help" aria-hidden="true"></span>
+					<?php esc_html_e( 'Need help? Step-by-step Firebase Setup Guide (Free, ~3 minutes)', 'optinotify' ); ?>
+				</summary>
+				<ol class="optinotify-setup-steps">
+					<li>
+						<strong><?php esc_html_e( 'Create a Free Firebase Project', 'optinotify' ); ?></strong>
+						<p>
+							<?php
+							printf(
+								/* translators: %s: Firebase Console link. */
+								esc_html__( 'Open %s, click Add project, enter a project name, and finish the wizard. Google Analytics is optional. Web Push (FCM) is free on Firebase\'s Spark plan — no billing card is required.', 'optinotify' ),
+								'<a href="' . esc_url( 'https://console.firebase.google.com/' ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Firebase Console', 'optinotify' ) . '</a>'
+							);
+							?>
+						</p>
+					</li>
+					<li>
+						<strong><?php esc_html_e( 'Get the Service Account JSON (Server Key)', 'optinotify' ); ?></strong>
+						<p>
+							<?php
+							esc_html_e( 'Click the gear icon next to Project Overview → Project settings → Service accounts → Generate new private key → Generate key. Upload the downloaded .json file (or paste its contents) in the Firebase Service Account box below.', 'optinotify' );
+							?>
+						</p>
+						<p class="description">
+							<?php
+							printf(
+								/* translators: 1: OPTINOTIFY_FCM_JSON_PATH constant, 2: OPTINOTIFY_FCM_JSON_BASE64 constant. */
+								esc_html__( 'Tip for advanced/VPS users: You can define %1$s (path outside public_html) or %2$s in wp-config.php instead of saving credentials in the database.', 'optinotify' ),
+								'<code>OPTINOTIFY_FCM_JSON_PATH</code>',
+								'<code>OPTINOTIFY_FCM_JSON_BASE64</code>'
+							);
+							?>
+						</p>
+					</li>
+					<li>
+						<strong><?php esc_html_e( 'Get the Web App Config (4 Public Fields)', 'optinotify' ); ?></strong>
+						<p>
+							<?php
+							esc_html_e( 'Go to Project settings → General → scroll to Your apps → click the </> (Web) icon to register a web app (skip Firebase Hosting). Copy the firebaseConfig snippet, paste it into Auto-Parse Snippet below, and click Parse Snippet to fill apiKey, projectId, messagingSenderId, and appId automatically.', 'optinotify' );
+							?>
+						</p>
+					</li>
+					<li>
+						<strong><?php esc_html_e( 'Generate the VAPID Public Key (Web Push Certificate)', 'optinotify' ); ?></strong>
+						<p>
+							<?php
+							esc_html_e( 'Go to Project settings → Cloud Messaging → scroll to Web configuration → Web Push certificates → click Generate key pair. Copy the Key pair string into VAPID Public Key below, click Save Settings, and open OptiNotify → Diagnostics to verify the connection.', 'optinotify' );
+							?>
+						</p>
+					</li>
+				</ol>
+			</details>
+		</div>
+
 		<?php if ( $mismatch ) : ?>
 			<div class="notice notice-warning inline">
 				<p>

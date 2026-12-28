@@ -277,3 +277,45 @@
 	font-size: 11px;
 	margin-top: 4px;
 }
+
+.optinotify-setup-guide-card {
+	border-left: 4px solid #2271b1;
+}
+
+.optinotify-setup-guide summary {
+	align-items: center;
+	color: #1d2327;
+	cursor: pointer;
+	display: flex;
+	font-size: 14px;
+	font-weight: 600;
+	gap: 6px;
+	list-style: none;
+}
+
+.optinotify-setup-guide summary::-webkit-details-marker {
+	display: none;
+}
+
+.optinotify-setup-guide summary .dashicons {
+	color: #2271b1;
+	flex-shrink: 0;
+}
+
+.optinotify-setup-steps {
+	margin: 14px 0 4px 20px;
+	max-width: 780px;
+	padding: 0;
+}
+
+.optinotify-setup-steps li {
+	margin-bottom: 12px;
+}
+
+.optinotify-setup-steps li:last-child {
+	margin-bottom: 0;
+}
+
+.optinotify-setup-steps p {
+	margin: 4px 0;
+}
