@@ -487,8 +487,10 @@ final class FCM_V1 {
 			return true;
 		};
 
-		for ( $slot = 0; $slot < $concurrency && ! empty( $pending_ids ); ++$slot ) {
-			$add_next_handle();
+		for ( $slot = 0; $slot < $concurrency && ! empty( $pending_ids ); ) {
+			if ( $add_next_handle() ) {
+				++$slot;
+			}
 		}
 
 		$active = 0;
@@ -497,6 +499,8 @@ final class FCM_V1 {
 				// phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_multi_exec -- Part of bounded curl_multi_* batch dispatcher.
 				$mrc = curl_multi_exec( $mh, $active );
 			} while ( CURLM_CALL_MULTI_PERFORM === $mrc );
+
+			$added_handle = false;
 
 			// phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_multi_info_read -- Part of bounded curl_multi_* batch dispatcher.
 			$info = curl_multi_info_read( $mh );
@@ -529,12 +533,19 @@ final class FCM_V1 {
 				curl_multi_remove_handle( $mh, $handle );
 				unset( $handle );
 
-				if ( ! empty( $pending_ids ) ) {
-					$add_next_handle();
+				while ( ! empty( $pending_ids ) ) {
+					if ( $add_next_handle() ) {
+						$added_handle = true;
+						break;
+					}
 				}
 
 				// phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_multi_info_read -- Part of bounded curl_multi_* batch dispatcher.
 				$info = curl_multi_info_read( $mh );
+			}
+
+			if ( $added_handle ) {
+				continue;
 			}
 
 			if ( $active > 0 || ! empty( $active_handles ) ) {
