@@ -1,0 +1,16 @@
+{
+	"name": "optinotify",
+	"private": true,
+	"version": "1.0.0",
+	"description": "Frontend and Service Worker bundle builder for OptiNotify.",
+	"license": "GPL-2.0-or-later",
+	"scripts": {
+		"build": "esbuild assets/src/client.js --bundle --minify --format=iife --outfile=assets/js/optinotify-client.js && esbuild assets/src/sw.js --bundle --minify --format=iife --outfile=assets/sw/optinotify-sw.js"
+	},
+	"dependencies": {
+		"firebase": "^11.0"
+	},
+	"devDependencies": {
+		"esbuild": "^0.24"
+	}
+}

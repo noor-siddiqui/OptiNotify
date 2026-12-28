@@ -1,0 +1,375 @@
+<?php
+/**
+ * PHPUnit bootstrap for OptiNotify unit tests.
+ *
+ * Provides lightweight WordPress constant and function stubs so unit tests run
+ * without requiring a full WordPress test suite installation.
+ *
+ * @package OptiNotify
+ */
+
+declare( strict_types=1 );
+
+if ( ! defined( 'ABSPATH' ) ) {
+	define( 'ABSPATH', dirname( __DIR__ ) . '/' );
+}
+
+if ( ! defined( 'OPTINOTIFY_VERSION' ) ) {
+	define( 'OPTINOTIFY_VERSION', '1.0.0' );
+}
+
+if ( ! defined( 'OPTINOTIFY_FILE' ) ) {
+	define( 'OPTINOTIFY_FILE', dirname( __DIR__ ) . '/optinotify.php' );
+}
+
+if ( ! defined( 'OPTINOTIFY_DIR' ) ) {
+	define( 'OPTINOTIFY_DIR', dirname( __DIR__ ) . '/' );
+}
+
+if ( ! defined( 'OPTINOTIFY_URL' ) ) {
+	define( 'OPTINOTIFY_URL', 'https://example.test/wp-content/plugins/optinotify/' );
+}
+
+if ( ! defined( 'OPTINOTIFY_DB_VERSION' ) ) {
+	define( 'OPTINOTIFY_DB_VERSION', '1.0.0' );
+}
+
+if ( ! defined( 'AUTH_KEY' ) ) {
+	define( 'AUTH_KEY', 'test-auth-key-0123456789abcdef0123456789abcdef' );
+}
+
+if ( ! defined( 'SECURE_AUTH_KEY' ) ) {
+	define( 'SECURE_AUTH_KEY', 'test-secure-auth-key-0123456789abcdef0123456789abcdef' );
+}
+
+if ( ! defined( 'HOUR_IN_SECONDS' ) ) {
+	define( 'HOUR_IN_SECONDS', 3600 );
+}
+
+if ( ! defined( 'DAY_IN_SECONDS' ) ) {
+	define( 'DAY_IN_SECONDS', 86400 );
+}
+
+if ( ! defined( 'MINUTE_IN_SECONDS' ) ) {
+	define( 'MINUTE_IN_SECONDS', 60 );
+}
+
+if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
+	// Left undefined by default; individual tests define it when exercising uninstall.php.
+}
+
+$vendor_autoload = dirname( __DIR__ ) . '/vendor/autoload.php';
+if ( file_exists( $vendor_autoload ) ) {
+	require_once $vendor_autoload;
+}
+
+spl_autoload_register(
+	static function ( string $class_name ): void {
+		$prefix = 'OptiNotify\\';
+		if ( 0 !== strpos( $class_name, $prefix ) ) {
+			return;
+		}
+
+		$relative = substr( $class_name, strlen( $prefix ) );
+		$parts    = explode( '\\', $relative );
+		$class    = array_pop( $parts );
+		$filename = 'class-' . strtolower( str_replace( '_', '-', $class ) ) . '.php';
+		$base_dir = dirname( __DIR__ ) . '/';
+
+		if ( ! empty( $parts ) ) {
+			$subdir = strtolower( implode( '/', $parts ) );
+			$path   = $base_dir . $subdir . '/' . $filename;
+			if ( file_exists( $path ) ) {
+				require_once $path;
+			}
+			return;
+		}
+
+		$directories = array( 'includes', 'admin', 'public' );
+		foreach ( $directories as $dir ) {
+			$path = $base_dir . $dir . '/' . $filename;
+			if ( file_exists( $path ) ) {
+				require_once $path;
+				return;
+			}
+		}
+	}
+);
+
+$GLOBALS['optinotify_test_options']         = array();
+$GLOBALS['optinotify_test_transients']      = array();
+$GLOBALS['optinotify_test_hooks']           = array();
+$GLOBALS['optinotify_test_unscheduled']     = array();
+$GLOBALS['optinotify_test_rewrite_flushed'] = false;
+$GLOBALS['optinotify_test_dbdelta_queries'] = array();
+
+if ( ! class_exists( 'WP_Error' ) ) {
+	class WP_Error {
+		/** @var string */
+		private string $code;
+		/** @var string */
+		private string $message;
+		/** @var mixed */
+		private mixed $data;
+
+		public function __construct( string $code = '', string $message = '', mixed $data = '' ) {
+			$this->code    = $code;
+			$this->message = $message;
+			$this->data    = $data;
+		}
+
+		public function get_error_code(): string {
+			return $this->code;
+		}
+
+		public function get_error_message(): string {
+			return $this->message;
+		}
+
+		public function get_error_data(): mixed {
+			return $this->data;
+		}
+	}
+}
+
+if ( ! function_exists( 'is_wp_error' ) ) {
+	function is_wp_error( mixed $thing ): bool {
+		return $thing instanceof WP_Error;
+	}
+}
+
+class OptiNotify_Test_WPDB {
+	public string $prefix  = 'wp_';
+	public string $options = 'wp_options';
+	/** @var array<int, string> */
+	public array $queries = array();
+
+	public function get_charset_collate(): string {
+		return 'DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+	}
+
+	public function query( string $sql ): int|bool {
+		$this->queries[] = $sql;
+		if ( preg_match( "/DELETE FROM .* WHERE option_name LIKE '([^']+)'/", $sql, $matches ) ) {
+			$like    = stripslashes( $matches[1] );
+			$pattern = '/^' . preg_replace_callback(
+				'/\\\\.|%|_|./s',
+				static function ( array $tok ): string {
+					$ch = $tok[0];
+					if ( '%' === $ch ) {
+						return '.*';
+					}
+					if ( '_' === $ch ) {
+						return '.';
+					}
+					if ( 2 === strlen( $ch ) && '\\' === $ch[0] ) {
+						return preg_quote( $ch[1], '/' );
+					}
+					return preg_quote( $ch, '/' );
+				},
+				$like
+			) . '$/';
+			foreach ( array_keys( $GLOBALS['optinotify_test_options'] ) as $key ) {
+				if ( preg_match( $pattern, (string) $key ) ) {
+					unset( $GLOBALS['optinotify_test_options'][ $key ] );
+				}
+			}
+			foreach ( array_keys( $GLOBALS['optinotify_test_transients'] ) as $key ) {
+				$option_key  = '_transient_' . $key;
+				$timeout_key = '_transient_timeout_' . $key;
+				if ( preg_match( $pattern, $option_key ) || preg_match( $pattern, $timeout_key ) ) {
+					unset( $GLOBALS['optinotify_test_transients'][ $key ] );
+				}
+			}
+		}
+		return 1;
+	}
+
+	public function esc_like( string $text ): string {
+		return addcslashes( $text, '_%\\' );
+	}
+
+	public function prepare( string $query, mixed ...$args ): string {
+		$index = 0;
+		return (string) preg_replace_callback(
+			'/%[sdf]/',
+			static function ( array $matches ) use ( $args, &$index ): string {
+				$value = $args[ $index++ ] ?? '';
+				if ( '%d' === $matches[0] ) {
+					return (string) (int) $value;
+				}
+				if ( '%f' === $matches[0] ) {
+					return (string) (float) $value;
+				}
+				return "'" . addslashes( (string) $value ) . "'";
+			},
+			$query
+		);
+	}
+}
+
+$GLOBALS['wpdb'] = new OptiNotify_Test_WPDB();
+
+if ( ! function_exists( 'get_option' ) ) {
+	function get_option( string $option, mixed $default_value = false ): mixed {
+		return array_key_exists( $option, $GLOBALS['optinotify_test_options'] )
+			? $GLOBALS['optinotify_test_options'][ $option ]
+			: $default_value;
+	}
+}
+
+if ( ! function_exists( 'update_option' ) ) {
+	function update_option( string $option, mixed $value, bool|string|null $autoload = null ): bool {
+		$GLOBALS['optinotify_test_options'][ $option ] = $value;
+		return true;
+	}
+}
+
+if ( ! function_exists( 'add_option' ) ) {
+	function add_option( string $option, mixed $value = '', string $deprecated = '', bool|string $autoload = 'yes' ): bool {
+		if ( array_key_exists( $option, $GLOBALS['optinotify_test_options'] ) ) {
+			return false;
+		}
+		$GLOBALS['optinotify_test_options'][ $option ] = $value;
+		return true;
+	}
+}
+
+if ( ! function_exists( 'delete_option' ) ) {
+	function delete_option( string $option ): bool {
+		unset( $GLOBALS['optinotify_test_options'][ $option ] );
+		return true;
+	}
+}
+
+if ( ! function_exists( 'get_transient' ) ) {
+	function get_transient( string $transient ): mixed {
+		return array_key_exists( $transient, $GLOBALS['optinotify_test_transients'] )
+			? $GLOBALS['optinotify_test_transients'][ $transient ]
+			: false;
+	}
+}
+
+if ( ! function_exists( 'set_transient' ) ) {
+	function set_transient( string $transient, mixed $value, int $expiration = 0 ): bool {
+		$GLOBALS['optinotify_test_transients'][ $transient ] = $value;
+		return true;
+	}
+}
+
+if ( ! function_exists( 'delete_transient' ) ) {
+	function delete_transient( string $transient ): bool {
+		unset( $GLOBALS['optinotify_test_transients'][ $transient ] );
+		return true;
+	}
+}
+
+if ( ! function_exists( 'add_action' ) ) {
+	function add_action( string $hook_name, callable|array|string $callback, int $priority = 10, int $accepted_args = 1 ): bool {
+		$GLOBALS['optinotify_test_hooks']['action'][ $hook_name ][ $priority ][] = array(
+			'callback'      => $callback,
+			'accepted_args' => $accepted_args,
+		);
+		return true;
+	}
+}
+
+if ( ! function_exists( 'add_filter' ) ) {
+	function add_filter( string $hook_name, callable|array|string $callback, int $priority = 10, int $accepted_args = 1 ): bool {
+		$GLOBALS['optinotify_test_hooks']['filter'][ $hook_name ][ $priority ][] = array(
+			'callback'      => $callback,
+			'accepted_args' => $accepted_args,
+		);
+		return true;
+	}
+}
+
+if ( ! function_exists( 'do_action' ) ) {
+	function do_action( string $hook_name, mixed ...$args ): void {
+		if ( empty( $GLOBALS['optinotify_test_hooks']['action'][ $hook_name ] ) ) {
+			return;
+		}
+		ksort( $GLOBALS['optinotify_test_hooks']['action'][ $hook_name ] );
+		foreach ( $GLOBALS['optinotify_test_hooks']['action'][ $hook_name ] as $callbacks ) {
+			foreach ( $callbacks as $entry ) {
+				call_user_func_array( $entry['callback'], array_slice( $args, 0, $entry['accepted_args'] ) );
+			}
+		}
+	}
+}
+
+if ( ! function_exists( 'apply_filters' ) ) {
+	function apply_filters( string $hook_name, mixed $value, mixed ...$args ): mixed {
+		if ( empty( $GLOBALS['optinotify_test_hooks']['filter'][ $hook_name ] ) ) {
+			return $value;
+		}
+		ksort( $GLOBALS['optinotify_test_hooks']['filter'][ $hook_name ] );
+		foreach ( $GLOBALS['optinotify_test_hooks']['filter'][ $hook_name ] as $callbacks ) {
+			foreach ( $callbacks as $entry ) {
+				$call_args = array_merge( array( $value ), $args );
+				$value     = call_user_func_array( $entry['callback'], array_slice( $call_args, 0, $entry['accepted_args'] ) );
+			}
+		}
+		return $value;
+	}
+}
+
+if ( ! function_exists( 'flush_rewrite_rules' ) ) {
+	function flush_rewrite_rules( bool $hard = true ): void {
+		$GLOBALS['optinotify_test_rewrite_flushed'] = true;
+	}
+}
+
+if ( ! function_exists( 'as_unschedule_all_actions' ) ) {
+	function as_unschedule_all_actions( string $hook, array $args = array(), string $group = '' ): void {
+		$GLOBALS['optinotify_test_unscheduled'][] = array(
+			'hook'  => $hook,
+			'args'  => $args,
+			'group' => $group,
+		);
+	}
+}
+
+if ( ! function_exists( 'dbDelta' ) ) {
+	function dbDelta( string|array $queries = '', bool $execute = true ): array {
+		if ( is_array( $queries ) ) {
+			$GLOBALS['optinotify_test_dbdelta_queries'] = array_merge(
+				$GLOBALS['optinotify_test_dbdelta_queries'],
+				$queries
+			);
+		} elseif ( '' !== $queries ) {
+			$GLOBALS['optinotify_test_dbdelta_queries'][] = $queries;
+		}
+		return array();
+	}
+}
+
+if ( ! function_exists( 'wp_parse_args' ) ) {
+	function wp_parse_args( mixed $args, array|object $defaults = array() ): array {
+		if ( is_object( $args ) ) {
+			$parsed_args = get_object_vars( $args );
+		} elseif ( is_array( $args ) ) {
+			$parsed_args = $args;
+		} else {
+			parse_str( (string) $args, $parsed_args );
+		}
+		return array_merge( (array) $defaults, $parsed_args );
+	}
+}
+
+if ( ! function_exists( 'wp_json_encode' ) ) {
+	function wp_json_encode( mixed $value, int $flags = 0, int $depth = 512 ): string|false {
+		return json_encode( $value, $flags, $depth );
+	}
+}
+
+if ( ! function_exists( 'wp_clear_scheduled_hook' ) ) {
+	function wp_clear_scheduled_hook( string $hook, array $args = array() ): int {
+		$GLOBALS['optinotify_test_unscheduled'][] = array(
+			'hook'  => $hook,
+			'args'  => $args,
+			'group' => 'wp_cron',
+		);
+		return 0;
+	}
+}
