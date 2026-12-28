@@ -209,7 +209,9 @@ final class Analytics {
 		}
 
 		$order->update_meta_data( self::META_ATTR_PENDING, trim( $cookie_value ) );
-		$order->save_meta_data();
+		if ( $order->get_id() > 0 ) {
+			$order->save_meta_data();
+		}
 
 		return true;
 	}
@@ -249,6 +251,20 @@ final class Analytics {
 		$events_table    = $wpdb->prefix . 'optinotify_events';
 		$campaigns_table = $wpdb->prefix . 'optinotify_campaigns';
 
+		if ( $order_id > 0 ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Idempotency guard against concurrent paid hooks.
+			$existing_event_id = $wpdb->get_var(
+				$wpdb->prepare(
+					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name uses $wpdb->prefix.
+					"SELECT id FROM {$events_table} WHERE event_type = 'attributed' AND order_id = %d LIMIT 1",
+					$order_id
+				)
+			);
+			if ( ! empty( $existing_event_id ) ) {
+				return false;
+			}
+		}
+
 		$event_data = array(
 			'campaign_id'   => $campaign_id,
 			'subscriber_id' => $subscriber_id,
@@ -270,6 +286,8 @@ final class Analytics {
 			return false;
 		}
 
+		$inserted_event_id = (int) ( $wpdb->insert_id ?? 0 );
+
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Atomic gross revenue increment on custom campaigns table.
 		$updated = $wpdb->query(
 			$wpdb->prepare(
@@ -280,6 +298,10 @@ final class Analytics {
 			)
 		);
 		if ( false === $updated ) {
+			if ( $inserted_event_id > 0 ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Roll back orphaned attribution event when campaign update fails.
+				$wpdb->delete( $events_table, array( 'id' => $inserted_event_id ), array( '%d' ) );
+			}
 			return false;
 		}
 
@@ -666,6 +688,6 @@ final class Analytics {
 			}
 		}
 
-		return true;
+		return false;
 	}
 }

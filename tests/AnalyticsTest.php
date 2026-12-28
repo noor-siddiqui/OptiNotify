@@ -48,6 +48,34 @@ final class AnalyticsTestFakeWPDB extends OptiNotify_Test_WPDB {
 		return false;
 	}
 
+	public function delete( string $table, array $where, array|string|null $where_format = null ): int|false {
+		unset( $where_format );
+		if ( str_ends_with( $table, 'optinotify_events' ) && isset( $where['id'] ) ) {
+			$id = (int) $where['id'];
+			if ( isset( $this->events[ $id ] ) ) {
+				unset( $this->events[ $id ] );
+				return 1;
+			}
+			return 0;
+		}
+
+		return false;
+	}
+
+	public function get_var( string $query ): mixed {
+		if ( preg_match( "/FROM\s+\w+optinotify_events\s+WHERE\s+event_type\s*=\s*'attributed'\s+AND\s+order_id\s*=\s*(\d+)/i", $query, $m ) ) {
+			$order_id = (int) $m[1];
+			foreach ( $this->events as $event ) {
+				if ( 'attributed' === ( $event['event_type'] ?? '' ) && (int) ( $event['order_id'] ?? 0 ) === $order_id ) {
+					return (int) ( $event['id'] ?? 0 );
+				}
+			}
+			return null;
+		}
+
+		return null;
+	}
+
 	public function query( string $sql ): int|bool {
 		$this->queries[] = $sql;
 		if ( $this->fail_query ) {
@@ -438,11 +466,15 @@ final class AnalyticsTest extends TestCase {
 		);
 		$this->assertTrue( Analytics::capture_checkout_attribution( $order, $cookie ) );
 
-		// Unpaid statuses (pending / failed / on-hold) must never attribute.
+		// Unpaid, empty, and unknown statuses must never attribute.
 		$this->assertFalse( Analytics::finalize_order_attribution( $order ) );
 		$order->set_status( 'failed' );
 		$this->assertFalse( Analytics::finalize_order_attribution( $order ) );
 		$order->set_status( 'on-hold' );
+		$this->assertFalse( Analytics::finalize_order_attribution( $order ) );
+		$order->set_status( '' );
+		$this->assertFalse( Analytics::finalize_order_attribution( $order ) );
+		$order->set_status( 'unknown-status' );
 		$this->assertFalse( Analytics::finalize_order_attribution( $order ) );
 		$this->assertSame( '', $order->get_meta( '_optinotify_attributed', true ) );
 		$this->assertCount( 0, $this->fake_wpdb->events );
@@ -453,11 +485,27 @@ final class AnalyticsTest extends TestCase {
 		$this->assertFalse( Analytics::finalize_order_attribution( $order ) );
 		$this->assertSame( '', $order->get_meta( '_optinotify_attributed', true ) );
 
-		// DB update query failure must return false and NOT set _optinotify_attributed.
+		// DB update query failure must roll back inserted event row, return false, and NOT set _optinotify_attributed.
 		$this->fake_wpdb->fail_insert = false;
 		$this->fake_wpdb->fail_query  = true;
 		$this->assertFalse( Analytics::finalize_order_attribution( $order ) );
 		$this->assertSame( '', $order->get_meta( '_optinotify_attributed', true ) );
+		$this->assertCount( 0, $this->fake_wpdb->events );
+
+		// Pre-existing attributed event row for the same order_id must block duplicate insert/increment even if meta is missing.
+		$this->fake_wpdb->fail_query = false;
+		$this->fake_wpdb->events[99] = array(
+			'id'            => 99,
+			'campaign_id'   => $campaign_id,
+			'subscriber_id' => $subscriber_id,
+			'event_type'    => 'attributed',
+			'order_id'      => 601,
+			'revenue'       => 55.00,
+			'created_at'    => gmdate( 'Y-m-d H:i:s' ),
+		);
+		$this->assertFalse( Analytics::finalize_order_attribution( $order ) );
+		$this->assertCount( 1, $this->fake_wpdb->events );
+		$this->assertSame( '0.00', $this->fake_wpdb->campaigns[ $campaign_id ]['total_revenue'] );
 	}
 
 	public function test_init_registers_classic_block_paid_and_export_hooks(): void {
@@ -488,16 +536,17 @@ final class AnalyticsTest extends TestCase {
 		do_action( 'woocommerce_store_api_checkout_order_processed', $order );
 		$this->assertSame( $cookie, $order->get_meta( '_optinotify_attr_pending', true ) );
 
-		// Simulate Classic Checkout capture hook.
+		// Simulate Classic Checkout capture hook (order ID is 0 prior to WC save -> skips save_meta_data()).
 		$classic_order = new \WC_Order(
 			array(
-				'id'     => 702,
+				'id'     => 0,
 				'total'  => '25.00',
 				'status' => 'pending',
 			)
 		);
 		do_action( 'woocommerce_checkout_create_order', $classic_order, array() );
 		$this->assertSame( $cookie, $classic_order->get_meta( '_optinotify_attr_pending', true ) );
+		$this->assertSame( 0, $classic_order->save_meta_calls );
 
 		// Simulate thankyou while still unpaid: must NOT attribute.
 		do_action( 'woocommerce_thankyou', 701 );
