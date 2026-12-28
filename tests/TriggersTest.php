@@ -499,11 +499,14 @@ final class TriggersTest extends TestCase {
 		Triggers::init();
 		$this->assertArrayHasKey( 'transition_post_status', $GLOBALS['optinotify_test_hooks']['action'] );
 		$this->assertArrayNotHasKey( 'woocommerce_product_set_stock_status', $GLOBALS['optinotify_test_hooks']['action'] );
+		$this->assertArrayNotHasKey( 'woocommerce_update_product_variation', $GLOBALS['optinotify_test_hooks']['action'] );
 		$this->assertArrayNotHasKey( 'woocommerce_scheduled_sales', $GLOBALS['optinotify_test_hooks']['action'] );
 
 		// Re-initialize with WooCommerce active and test scheduled sales.
 		$GLOBALS['optinotify_test_hooks'] = array();
 		Triggers::init();
+		$this->assertArrayHasKey( 'woocommerce_update_product', $GLOBALS['optinotify_test_hooks']['action'] );
+		$this->assertArrayHasKey( 'woocommerce_update_product_variation', $GLOBALS['optinotify_test_hooks']['action'] );
 		$this->assertArrayHasKey( 'woocommerce_scheduled_sales', $GLOBALS['optinotify_test_hooks']['action'] );
 
 		$GLOBALS['optinotify_test_posts'][77] = (object) array(
@@ -532,5 +535,100 @@ final class TriggersTest extends TestCase {
 
 		$this->assertCount( 1, $this->fake_wpdb->campaigns );
 		$this->assertSame( 'sale_started', $this->fake_wpdb->campaigns[1]['trigger_event'] );
+	}
+
+	public function test_non_sale_regular_price_drop_and_variation_update_hook_render_correct_discount(): void {
+		$settings                                          = Activator::get_default_settings();
+		$settings['triggers']['price_drop']['enabled']     = true;
+		$settings['triggers']['price_drop']['min_percent'] = 5;
+		$settings['triggers']['price_drop']['body']        = 'Was {price}, now {sale_price} ({discount_pct}% off) at {site_name}.';
+		update_option( 'optinotify_settings', $settings );
+
+		Triggers::init();
+
+		// 1. Non-sale simple product regular price drop: 100 -> 90 (10% drop).
+		$GLOBALS['optinotify_test_posts'][61] = (object) array(
+			'ID'          => 61,
+			'post_type'   => 'product',
+			'post_status' => 'publish',
+			'post_title'  => 'Canvas Backpack',
+			'post_author' => 7,
+			'permalink'   => 'https://example.test/product/canvas-backpack/',
+		);
+		update_post_meta( 61, '_regular_price', '100' );
+		update_post_meta( 61, '_sale_price', '' );
+		update_post_meta( 61, '_price', '100' );
+
+		$simple_product = new TriggersTestFakeProduct(
+			array(
+				'id'            => 61,
+				'parent_id'     => 0,
+				'name'          => 'Canvas Backpack',
+				'status'        => 'publish',
+				'regular_price' => '90',
+				'sale_price'    => '',
+				'price'         => '90',
+				'on_sale'       => false,
+			)
+		);
+		$GLOBALS['optinotify_test_wc_products'][61] = $simple_product;
+
+		do_action( 'woocommerce_before_product_object_save', $simple_product, null );
+		update_post_meta( 61, '_regular_price', '90' );
+		update_post_meta( 61, '_price', '90' );
+		do_action( 'woocommerce_update_product', 61, $simple_product );
+
+		$this->assertCount( 1, $this->fake_wpdb->campaigns );
+		$this->assertSame( 'price_drop', $this->fake_wpdb->campaigns[1]['trigger_event'] );
+		$this->assertSame(
+			'Was 100.00, now 90.00 (10% off) at OptiNotify Test Shop.',
+			$this->fake_wpdb->campaigns[1]['body']
+		);
+
+		// 2. Variation regular price drop: 200 -> 150 (25% drop) fired via woocommerce_update_product_variation.
+		$GLOBALS['optinotify_test_posts'][62] = (object) array(
+			'ID'          => 62,
+			'post_type'   => 'product',
+			'post_status' => 'publish',
+			'post_title'  => 'Merino Sweater',
+			'post_author' => 7,
+			'permalink'   => 'https://example.test/product/merino-sweater/',
+		);
+		$GLOBALS['optinotify_test_posts'][63] = (object) array(
+			'ID'          => 63,
+			'post_type'   => 'product_variation',
+			'post_status' => 'publish',
+			'post_parent' => 62,
+		);
+		update_post_meta( 63, '_regular_price', '200' );
+		update_post_meta( 63, '_sale_price', '' );
+		update_post_meta( 63, '_price', '200' );
+
+		$variation_product = new TriggersTestFakeProduct(
+			array(
+				'id'            => 63,
+				'parent_id'     => 62,
+				'name'          => 'Merino Sweater - Large',
+				'status'        => 'publish',
+				'regular_price' => '150',
+				'sale_price'    => '',
+				'price'         => '150',
+				'on_sale'       => false,
+			)
+		);
+		$GLOBALS['optinotify_test_wc_products'][63] = $variation_product;
+
+		do_action( 'woocommerce_before_product_object_save', $variation_product, null );
+		update_post_meta( 63, '_regular_price', '150' );
+		update_post_meta( 63, '_price', '150' );
+		do_action( 'woocommerce_update_product_variation', 63, $variation_product );
+
+		$this->assertCount( 2, $this->fake_wpdb->campaigns );
+		$this->assertSame( 'price_drop', $this->fake_wpdb->campaigns[2]['trigger_event'] );
+		$this->assertSame( 'Price Drop: Merino Sweater', $this->fake_wpdb->campaigns[2]['title'] );
+		$this->assertSame(
+			'Was 200.00, now 150.00 (25% off) at OptiNotify Test Shop.',
+			$this->fake_wpdb->campaigns[2]['body']
+		);
 	}
 }

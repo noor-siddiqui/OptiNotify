@@ -117,6 +117,7 @@ final class Triggers {
 	public static function register_woocommerce_hooks(): void {
 		add_action( 'woocommerce_before_product_object_save', array( __CLASS__, 'snapshot_before_product_save' ), 10, 2 );
 		add_action( 'woocommerce_update_product', array( __CLASS__, 'handle_product_update' ), 10, 2 );
+		add_action( 'woocommerce_update_product_variation', array( __CLASS__, 'handle_product_update' ), 10, 2 );
 		add_action( 'update_post_meta', array( __CLASS__, 'snapshot_stock_status_before_meta_update' ), 10, 4 );
 		add_action( 'woocommerce_product_set_stock_status', array( __CLASS__, 'handle_stock_status_change' ), 10, 3 );
 		add_action( 'woocommerce_scheduled_sales', array( __CLASS__, 'snapshot_scheduled_sales' ), 5, 0 );
@@ -343,7 +344,8 @@ final class Triggers {
 	}
 
 	/**
-	 * Handle `woocommerce_update_product` to dispatch `sale_started` or `price_drop` campaigns.
+	 * Handle `woocommerce_update_product` and `woocommerce_update_product_variation`
+	 * to dispatch `sale_started` or `price_drop` campaigns.
 	 *
 	 * @param int   $product_id Saved product or variation ID.
 	 * @param mixed $product    Optional WooCommerce product object.
@@ -399,8 +401,13 @@ final class Triggers {
 			return;
 		}
 
-		$regular_price = self::extract_product_regular_price( $product, $snapshot['regular_price'], $snapshot['price'] );
-		$vars          = self::build_product_template_vars( $parent_id, $product, $regular_price, $new_price );
+		if ( 'price_drop' === $trigger_key && ! $is_on_sale ) {
+			$reference_price = $snapshot['price'] > 0.0 ? $snapshot['price'] : $snapshot['regular_price'];
+		} else {
+			$reference_price = self::extract_product_regular_price( $product, $snapshot['regular_price'], $snapshot['price'] );
+		}
+
+		$vars = self::build_product_template_vars( $parent_id, $product, $reference_price, $new_price );
 
 		self::dispatch_trigger( $trigger_key, $parent_id, $vars );
 	}
