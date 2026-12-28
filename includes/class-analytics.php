@@ -105,11 +105,12 @@ final class Analytics {
 	/**
 	 * Hook callback for paid order status transitions (`processing`, `completed`).
 	 *
-	 * @param int   $order_id WooCommerce order ID.
-	 * @param mixed $order    Optional WooCommerce order instance.
+	 * @param int|string $order_id WooCommerce order ID.
+	 * @param mixed      $order    Optional WooCommerce order instance.
 	 * @return void
 	 */
-	public static function handle_order_paid_status( int $order_id, mixed $order = null ): void {
+	public static function handle_order_paid_status( int|string $order_id, mixed $order = null ): void {
+		$order_id = (int) $order_id;
 		if ( ! ( $order instanceof \WC_Order ) ) {
 			$order = function_exists( 'wc_get_order' ) ? wc_get_order( $order_id ) : null;
 		}
@@ -124,10 +125,11 @@ final class Analytics {
 	/**
 	 * Hook callback for `woocommerce_thankyou` fallback attribution when the order is already paid.
 	 *
-	 * @param int $order_id WooCommerce order ID.
+	 * @param int|string $order_id WooCommerce order ID.
 	 * @return void
 	 */
-	public static function handle_thankyou( int $order_id ): void {
+	public static function handle_thankyou( int|string $order_id ): void {
+		$order_id = (int) $order_id;
 		if ( $order_id <= 0 || ! function_exists( 'wc_get_order' ) ) {
 			return;
 		}

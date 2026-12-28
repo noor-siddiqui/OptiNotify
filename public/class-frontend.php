@@ -143,6 +143,7 @@ final class Frontend {
 				'session'     => rest_url( 'optinotify/v1/session' ),
 			),
 			'nonce'               => wp_create_nonce( 'wp_rest' ),
+			'nonceRefreshUrl'     => admin_url( 'admin-ajax.php?action=optinotify_refresh_nonce' ),
 			'siteName'            => (string) get_bloginfo( 'name' ),
 			'icon'                => $icon_url,
 			'badge'               => isset( $settings['notification_badge'] ) && is_string( $settings['notification_badge'] ) ? esc_url_raw( $settings['notification_badge'] ) : '',

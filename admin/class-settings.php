@@ -314,7 +314,7 @@ final class Settings {
 		}
 
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You do not have permission to modify OptiNotify settings.', 'optinotify' ), 403 );
+			wp_die( esc_html__( 'You do not have permission to modify OptiNotify settings.', 'optinotify' ), '', array( 'response' => 403 ) );
 		}
 
 		check_admin_referer( self::NONCE_ACTION, self::NONCE_FIELD );
@@ -667,7 +667,7 @@ final class Settings {
 						<input type="hidden" name="optinotify_settings[serve_manifest]" value="0" />
 						<label>
 							<input type="checkbox" name="optinotify_settings[serve_manifest]" value="1" <?php checked( ! empty( $settings['serve_manifest'] ) ); ?> />
-							<?php esc_html_e( 'Serve built-in Web App Manifest (/optinotify-manifest.webmanifest) for iOS web push', 'optinotify' ); ?>
+							<?php esc_html_e( 'Serve built-in Web App Manifest (/optinotify-manifest.json) for iOS web push', 'optinotify' ); ?>
 						</label>
 					</td>
 				</tr>

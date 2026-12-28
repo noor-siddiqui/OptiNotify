@@ -720,4 +720,50 @@ final class RestApiTest extends TestCase {
 		$this->assertSame( 200, $ok_event->get_status() );
 		$this->assertCount( 1, $this->captured_cookies );
 	}
+
+	public function test_init_registers_ajax_nonce_refresh_hooks_and_handler_checks_origin(): void {
+		$GLOBALS['optinotify_test_hooks']         = array();
+		$GLOBALS['optinotify_test_json_response'] = null;
+
+		REST_API::init();
+		$this->assertArrayHasKey( 'wp_ajax_optinotify_refresh_nonce', $GLOBALS['optinotify_test_hooks']['action'] );
+		$this->assertArrayHasKey( 'wp_ajax_nopriv_optinotify_refresh_nonce', $GLOBALS['optinotify_test_hooks']['action'] );
+
+		$original_origin       = $_SERVER['HTTP_ORIGIN'] ?? null;
+		$_SERVER['HTTP_ORIGIN'] = 'https://evil.example.net';
+		try {
+			REST_API::handle_ajax_refresh_nonce();
+			$denied = $GLOBALS['optinotify_test_json_response'];
+			$this->assertIsArray( $denied );
+			$this->assertFalse( $denied['success'] );
+			$this->assertSame( 403, $denied['status_code'] );
+			$this->assertSame( 'optinotify_invalid_origin', $denied['payload']['data']['code'] );
+
+			$_SERVER['HTTP_ORIGIN'] = 'https://example.test';
+			REST_API::handle_ajax_refresh_nonce();
+			$allowed = $GLOBALS['optinotify_test_json_response'];
+			$this->assertIsArray( $allowed );
+			$this->assertTrue( $allowed['success'] );
+			$this->assertSame( 200, $allowed['status_code'] );
+			$this->assertIsString( $allowed['payload']['data']['nonce'] );
+			$this->assertNotSame( '', $allowed['payload']['data']['nonce'] );
+		} finally {
+			if ( null === $original_origin ) {
+				unset( $_SERVER['HTTP_ORIGIN'] );
+			} else {
+				$_SERVER['HTTP_ORIGIN'] = $original_origin;
+			}
+		}
+	}
+
+	public function test_validate_optional_url_allows_only_http_and_https(): void {
+		$this->assertTrue( REST_API::validate_optional_url( '' ) );
+		$this->assertTrue( REST_API::validate_optional_url( null ) );
+		$this->assertTrue( REST_API::validate_optional_url( 'https://example.test/sale' ) );
+		$this->assertTrue( REST_API::validate_optional_url( 'http://example.test/sale' ) );
+
+		$this->assertFalse( REST_API::validate_optional_url( 'ftp://example.test/file' ) );
+		$this->assertFalse( REST_API::validate_optional_url( 'mailto:test@example.test' ) );
+		$this->assertFalse( REST_API::validate_optional_url( 'javascript:alert(1)' ) );
+	}
 }

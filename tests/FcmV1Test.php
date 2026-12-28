@@ -492,4 +492,30 @@ final class FcmV1Test extends TestCase {
 		$this->assertSame( '', $single['error_code'] );
 		$this->assertSame( 200, $single['http_code'] );
 	}
+
+	public function test_classify_response_clears_oauth_token_cache_on_401(): void {
+		set_transient( 'optinotify_fcm_oauth_token', 'ya29.revoked-token', 3000 );
+		$this->assertSame( 'ya29.revoked-token', get_transient( 'optinotify_fcm_oauth_token' ) );
+
+		$body = (string) wp_json_encode(
+			array(
+				'error' => array(
+					'code'    => 401,
+					'status'  => 'UNAUTHENTICATED',
+					'message' => 'Request had invalid authentication credentials.',
+				),
+			)
+		);
+
+		$result = \OptiNotify\FCM_V1::classify_response( 401, $body );
+
+		$this->assertSame(
+			array(
+				'status'     => 'failed',
+				'error_code' => 'UNAUTHENTICATED',
+			),
+			$result
+		);
+		$this->assertFalse( get_transient( 'optinotify_fcm_oauth_token' ) );
+	}
 }

@@ -213,10 +213,11 @@ import { getMessaging, getToken, deleteToken, isSupported } from 'firebase/messa
 	}
 
 	async function refreshNonce() {
-		if ( ! rest.session ) {
+		const refreshUrl = config.nonceRefreshUrl || config.sessionUrl || rest.session;
+		if ( ! refreshUrl ) {
 			return null;
 		}
-		const response = await fetch( rest.session, {
+		const response = await fetch( refreshUrl, {
 			method: 'GET',
 			credentials: 'same-origin',
 			cache: 'no-store',
@@ -226,8 +227,14 @@ import { getMessaging, getToken, deleteToken, isSupported } from 'firebase/messa
 			return null;
 		}
 		const data = await response.json();
-		if ( data && typeof data.nonce === 'string' && data.nonce ) {
-			currentNonce = data.nonce;
+		const freshNonce =
+			data && data.data && typeof data.data.nonce === 'string' && data.data.nonce
+				? data.data.nonce
+				: data && typeof data.nonce === 'string' && data.nonce
+					? data.nonce
+					: '';
+		if ( freshNonce ) {
+			currentNonce = freshNonce;
 			return currentNonce;
 		}
 		return null;

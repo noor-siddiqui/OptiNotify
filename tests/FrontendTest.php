@@ -234,4 +234,11 @@ final class FrontendTest extends TestCase {
 		$this->assertArrayHasKey( 'wp_nav_menu_items', $GLOBALS['optinotify_test_hooks']['filter'] );
 		$this->assertArrayHasKey( 'optinotify_bell', $GLOBALS['optinotify_test_shortcodes'] );
 	}
+
+	public function test_client_config_includes_ajax_nonce_refresh_url(): void {
+		$config = Frontend::get_client_config();
+
+		$this->assertArrayHasKey( 'nonceRefreshUrl', $config );
+		$this->assertSame( 'https://example.test/wp-admin/admin-ajax.php?action=optinotify_refresh_nonce', $config['nonceRefreshUrl'] );
+	}
 }

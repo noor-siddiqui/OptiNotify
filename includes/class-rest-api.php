@@ -79,12 +79,14 @@ final class REST_API {
 	}
 
 	/**
-	 * Register WordPress REST API initialization hook.
+	 * Register WordPress REST API initialization and AJAX nonce-refresh hooks.
 	 *
 	 * @return void
 	 */
 	public static function init(): void {
 		add_action( 'rest_api_init', array( __CLASS__, 'register_routes' ) );
+		add_action( 'wp_ajax_optinotify_refresh_nonce', array( __CLASS__, 'handle_ajax_refresh_nonce' ) );
+		add_action( 'wp_ajax_nopriv_optinotify_refresh_nonce', array( __CLASS__, 'handle_ajax_refresh_nonce' ) );
 	}
 
 	/**
@@ -978,6 +980,38 @@ final class REST_API {
 	}
 
 	/**
+	 * Handle `admin-ajax.php?action=optinotify_refresh_nonce` for logged-in and guest visitors.
+	 *
+	 * Unlike REST routes, admin-ajax.php preserves cookie authentication without requiring
+	 * a pre-existing `wp_rest` nonce, allowing page-cached HTML to refresh a valid user nonce.
+	 *
+	 * @return void
+	 */
+	public static function handle_ajax_refresh_nonce(): void {
+		if ( ! headers_sent() ) {
+			header( 'Cache-Control: no-store' );
+		}
+
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validated inside is_valid_origin().
+		if ( ! self::is_valid_origin( $_SERVER, home_url() ) ) {
+			wp_send_json_error(
+				array(
+					'code'    => 'optinotify_invalid_origin',
+					'message' => __( 'Request origin does not match site origin.', 'optinotify' ),
+				),
+				403
+			);
+			return;
+		}
+
+		wp_send_json_success(
+			array(
+				'nonce' => wp_create_nonce( 'wp_rest' ),
+			)
+		);
+	}
+
+	/**
 	 * Sanitize a raw FCM registration token.
 	 *
 	 * @param mixed $value Raw parameter value.
@@ -1160,8 +1194,10 @@ final class REST_API {
 			return false;
 		}
 
-		$sanitized = esc_url_raw( $value );
-		return '' !== $sanitized && false !== filter_var( $sanitized, FILTER_VALIDATE_URL );
+		$sanitized = esc_url_raw( $value, array( 'http', 'https' ) );
+		return '' !== $sanitized
+			&& 1 === preg_match( '/^https?:\/\//i', $sanitized )
+			&& false !== filter_var( $sanitized, FILTER_VALIDATE_URL );
 	}
 
 	/**

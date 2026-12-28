@@ -1247,6 +1247,16 @@ if ( ! function_exists( 'checked' ) ) {
 	}
 }
 
+if ( ! function_exists( 'disabled' ) ) {
+	function disabled( mixed $disabled, mixed $current = true, bool $display = true ): string {
+		$result = ( (string) $disabled === (string) $current ) ? ' disabled="disabled"' : '';
+		if ( $display ) {
+			echo $result;
+		}
+		return $result;
+	}
+}
+
 $GLOBALS['optinotify_test_wc_orders'] = array();
 
 if ( ! function_exists( 'wc_get_is_paid_statuses' ) ) {
@@ -1435,8 +1445,53 @@ if ( ! function_exists( 'esc_textarea' ) ) {
 	}
 }
 
+if ( ! function_exists( 'esc_attr_e' ) ) {
+	function esc_attr_e( string $text, string $domain = 'default' ): void {
+		unset( $domain );
+		echo esc_attr( $text );
+	}
+}
+
+if ( ! function_exists( 'submit_button' ) ) {
+	function submit_button( ?string $text = null, string $type = 'primary', string $name = 'submit', bool $wrap = true, array|string $other_attributes = '' ): void {
+		unset( $wrap, $other_attributes );
+		$label = null === $text ? 'Save Changes' : $text;
+		echo '<button type="submit" name="' . esc_attr( $name ) . '" class="button button-' . esc_attr( $type ) . '">' . esc_html( $label ) . '</button>';
+	}
+}
+
 if ( ! function_exists( 'number_format_i18n' ) ) {
 	function number_format_i18n( float $number, int $decimals = 0 ): string {
 		return number_format( $number, $decimals, '.', ',' );
+	}
+}
+
+$GLOBALS['optinotify_test_json_response'] = null;
+
+if ( ! function_exists( 'wp_send_json_success' ) ) {
+	function wp_send_json_success( mixed $value = null, ?int $status_code = null, int $flags = 0 ): void {
+		unset( $flags );
+		$GLOBALS['optinotify_test_json_response'] = array(
+			'success'     => true,
+			'status_code' => $status_code ?? 200,
+			'payload'     => array(
+				'success' => true,
+				'data'    => $value,
+			),
+		);
+	}
+}
+
+if ( ! function_exists( 'wp_send_json_error' ) ) {
+	function wp_send_json_error( mixed $value = null, ?int $status_code = null, int $flags = 0 ): void {
+		unset( $flags );
+		$GLOBALS['optinotify_test_json_response'] = array(
+			'success'     => false,
+			'status_code' => $status_code ?? 200,
+			'payload'     => array(
+				'success' => false,
+				'data'    => $value,
+			),
+		);
 	}
 }

@@ -77,7 +77,7 @@ final class Campaigns_Table extends \WP_List_Table {
 		}
 
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You do not have permission to manage campaigns.', 'optinotify' ), 403 );
+			wp_die( esc_html__( 'You do not have permission to manage campaigns.', 'optinotify' ), '', array( 'response' => 403 ) );
 		}
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Verified below.

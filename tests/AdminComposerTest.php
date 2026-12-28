@@ -352,4 +352,74 @@ JS;
 		$this->assertNull( Composer::normalize_scheduled_at( gmdate( 'Y-m-d H:i:s', time() ), true ) );
 		$this->assertSame( gmdate( 'Y-m-d H:i:00', time() + 7200 ), Composer::normalize_scheduled_at( $future, true ) );
 	}
+
+	public function test_paused_campaign_hides_schedule_and_send_now_and_adds_formnovalidate(): void {
+		$this->fake_wpdb->campaigns[77] = array(
+			'id'            => 77,
+			'title'         => 'Paused Flash Sale',
+			'body'          => 'Body text',
+			'image_url'     => '',
+			'target_url'    => 'https://shop.example.test/sale',
+			'utm_campaign'  => 'flash',
+			'target_topics' => '[]',
+			'status'        => 'paused',
+			'scheduled_at'  => null,
+		);
+
+		$original_get       = $_GET;
+		$_GET['campaign_id'] = '77';
+		try {
+			ob_start();
+			Composer::render_page();
+			$html = (string) ob_get_clean();
+		} finally {
+			$_GET = $original_get;
+		}
+
+		$this->assertStringContainsString( 'value="save_draft"', $html );
+		$this->assertStringNotContainsString( 'value="schedule"', $html );
+		$this->assertStringNotContainsString( 'value="send_now"', $html );
+		$this->assertMatchesRegularExpression( '/value="resume"[^>]*formnovalidate="formnovalidate"/', $html );
+		$this->assertMatchesRegularExpression( '/value="cancel"[^>]*formnovalidate="formnovalidate"/', $html );
+
+		$this->fake_wpdb->campaigns[78] = array(
+			'id'            => 78,
+			'title'         => 'Scheduled Promo',
+			'body'          => 'Body text',
+			'image_url'     => '',
+			'target_url'    => 'https://shop.example.test/promo',
+			'utm_campaign'  => 'promo',
+			'target_topics' => '[]',
+			'status'        => 'scheduled',
+			'scheduled_at'  => gmdate( 'Y-m-d H:i:s', time() + 7200 ),
+		);
+
+		$_GET['campaign_id'] = '78';
+		try {
+			ob_start();
+			Composer::render_page();
+			$scheduled_html = (string) ob_get_clean();
+		} finally {
+			$_GET = $original_get;
+		}
+
+		$this->assertStringContainsString( 'value="schedule"', $scheduled_html );
+		$this->assertStringContainsString( 'value="send_now"', $scheduled_html );
+		$this->assertMatchesRegularExpression( '/value="pause"[^>]*formnovalidate="formnovalidate"/', $scheduled_html );
+	}
+
+	public function test_settings_optin_tab_displays_manifest_json_path(): void {
+		$original_get = $_GET;
+		$_GET['tab']  = 'optin';
+		try {
+			ob_start();
+			Settings::render_page();
+			$html = (string) ob_get_clean();
+		} finally {
+			$_GET = $original_get;
+		}
+
+		$this->assertStringContainsString( '/optinotify-manifest.json', $html );
+		$this->assertStringNotContainsString( '/optinotify-manifest.webmanifest', $html );
+	}
 }

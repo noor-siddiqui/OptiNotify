@@ -230,7 +230,7 @@ final class Admin {
 	 */
 	public static function render_campaigns_page(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You do not have permission to access this page.', 'optinotify' ), 403 );
+			wp_die( esc_html__( 'You do not have permission to access this page.', 'optinotify' ), '', array( 'response' => 403 ) );
 		}
 
 		$table = new Campaigns_Table();
@@ -263,7 +263,7 @@ final class Admin {
 	 */
 	public static function render_composer_page(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You do not have permission to access this page.', 'optinotify' ), 403 );
+			wp_die( esc_html__( 'You do not have permission to access this page.', 'optinotify' ), '', array( 'response' => 403 ) );
 		}
 
 		Composer::render_page();
@@ -276,7 +276,7 @@ final class Admin {
 	 */
 	public static function render_analytics_page(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You do not have permission to access this page.', 'optinotify' ), 403 );
+			wp_die( esc_html__( 'You do not have permission to access this page.', 'optinotify' ), '', array( 'response' => 403 ) );
 		}
 
 		if ( class_exists( Analytics_Page::class ) && method_exists( Analytics_Page::class, 'render' ) ) {
@@ -300,7 +300,7 @@ final class Admin {
 	 */
 	public static function render_diagnostics_page(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You do not have permission to access this page.', 'optinotify' ), 403 );
+			wp_die( esc_html__( 'You do not have permission to access this page.', 'optinotify' ), '', array( 'response' => 403 ) );
 		}
 
 		if ( class_exists( Diagnostics_Page::class ) && method_exists( Diagnostics_Page::class, 'render' ) ) {
@@ -324,7 +324,7 @@ final class Admin {
 	 */
 	public static function render_settings_page(): void {
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You do not have permission to access this page.', 'optinotify' ), 403 );
+			wp_die( esc_html__( 'You do not have permission to access this page.', 'optinotify' ), '', array( 'response' => 403 ) );
 		}
 
 		Settings::render_page();

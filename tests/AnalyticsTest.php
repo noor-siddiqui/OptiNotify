@@ -639,4 +639,33 @@ final class AnalyticsTest extends TestCase {
 		$this->assertSame( 'UNREGISTERED', $errors[0]['error_code'] );
 		$this->assertSame( 'Summer Drop', $errors[0]['campaign_title'] );
 	}
+
+	public function test_wc_hook_callbacks_accept_numeric_string_order_ids(): void {
+		$cookie_value = '10.20.' . Crypto::sign_event( 10, 20 );
+		$order        = new \WC_Order(
+			array(
+				'id'     => 123,
+				'total'  => '55.00',
+				'status' => 'processing',
+				'meta'   => array(
+					'_optinotify_attr_pending' => $cookie_value,
+				),
+			)
+		);
+		$GLOBALS['optinotify_test_wc_orders'][123] = $order;
+
+		$this->fake_wpdb->campaigns[10] = array(
+			'id'            => 10,
+			'total_revenue' => '0.00',
+		);
+
+		Analytics::handle_order_paid_status( '123' );
+		$this->assertCount( 1, $this->fake_wpdb->events );
+		$event = reset( $this->fake_wpdb->events );
+		$this->assertSame( 123, $event['order_id'] );
+
+		Analytics::handle_thankyou( '123' );
+		// Deduplicated so event count remains 1, and no TypeError thrown.
+		$this->assertCount( 1, $this->fake_wpdb->events );
+	}
 }

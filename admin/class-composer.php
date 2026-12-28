@@ -190,7 +190,7 @@ final class Composer {
 		}
 
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You do not have permission to manage campaigns.', 'optinotify' ), 403 );
+			wp_die( esc_html__( 'You do not have permission to manage campaigns.', 'optinotify' ), '', array( 'response' => 403 ) );
 		}
 
 		check_admin_referer( self::NONCE_ACTION, self::NONCE_FIELD );
@@ -429,28 +429,30 @@ final class Composer {
 								<button type="submit" name="optinotify_composer_action" value="save_draft" class="button button-secondary">
 									<?php esc_html_e( 'Save Draft', 'optinotify' ); ?>
 								</button>
-								<button type="submit" name="optinotify_composer_action" value="schedule" class="button button-secondary">
-									<?php esc_html_e( 'Schedule', 'optinotify' ); ?>
-								</button>
-								<button type="submit" name="optinotify_composer_action" value="send_now" class="button button-primary">
-									<?php esc_html_e( 'Send Now', 'optinotify' ); ?>
-								</button>
+								<?php if ( ! $is_editing || in_array( $status, array( 'draft', 'scheduled' ), true ) ) : ?>
+									<button type="submit" name="optinotify_composer_action" value="schedule" class="button button-secondary">
+										<?php esc_html_e( 'Schedule', 'optinotify' ); ?>
+									</button>
+									<button type="submit" name="optinotify_composer_action" value="send_now" class="button button-primary">
+										<?php esc_html_e( 'Send Now', 'optinotify' ); ?>
+									</button>
+								<?php endif; ?>
 							<?php endif; ?>
 
 							<?php if ( $is_editing && in_array( $status, array( 'queued', 'sending', 'scheduled' ), true ) ) : ?>
-								<button type="submit" name="optinotify_composer_action" value="pause" class="button button-secondary">
+								<button type="submit" name="optinotify_composer_action" value="pause" class="button button-secondary" formnovalidate="formnovalidate">
 									<?php esc_html_e( 'Pause', 'optinotify' ); ?>
 								</button>
 							<?php endif; ?>
 
 							<?php if ( $is_editing && 'paused' === $status ) : ?>
-								<button type="submit" name="optinotify_composer_action" value="resume" class="button button-primary">
+								<button type="submit" name="optinotify_composer_action" value="resume" class="button button-primary" formnovalidate="formnovalidate">
 									<?php esc_html_e( 'Resume', 'optinotify' ); ?>
 								</button>
 							<?php endif; ?>
 
 							<?php if ( $is_editing && ! in_array( $status, array( 'completed', 'cancelled' ), true ) ) : ?>
-								<button type="submit" name="optinotify_composer_action" value="cancel" class="button button-link-delete optinotify-confirm-cancel">
+								<button type="submit" name="optinotify_composer_action" value="cancel" class="button button-link-delete optinotify-confirm-cancel" formnovalidate="formnovalidate">
 									<?php esc_html_e( 'Cancel Campaign', 'optinotify' ); ?>
 								</button>
 							<?php endif; ?>

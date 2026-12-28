@@ -271,6 +271,10 @@ final class FCM_V1 {
 
 		$error_code = self::extract_error_code( $body, $http_code );
 
+		if ( 401 === $http_code || 'UNAUTHENTICATED' === $error_code ) {
+			self::clear_token_cache();
+		}
+
 		if ( 'UNREGISTERED' === $error_code ) {
 			return array(
 				'status'     => 'stale',

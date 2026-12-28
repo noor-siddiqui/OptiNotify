@@ -256,6 +256,8 @@ final class DiagnosticsPrivacyTest extends TestCase {
 
 		$this->assertStringContainsString( '/optinotify-sw.js', $rules['litespeed'] );
 		$this->assertStringContainsString( '/optinotify-manifest.json', $rules['litespeed'] );
+		$this->assertStringContainsString( 'optinotify-client.js', $rules['litespeed'] );
+		$this->assertStringNotContainsString( 'optinotify-frontend.js', $rules['litespeed'] );
 
 		$this->assertStringContainsString( '/optinotify-sw.js', $rules['cloudflare'] );
 		$this->assertStringContainsString( '/optinotify-manifest.json', $rules['cloudflare'] );

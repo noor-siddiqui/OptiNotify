@@ -80,7 +80,7 @@ final class Diagnostics {
 				'# LiteSpeed Cache -> Page Optimization -> Tuning -> JS Excludes',
 				'/optinotify-sw.js',
 				'/optinotify-manifest.json',
-				'optinotify-frontend.js',
+				'optinotify-client.js',
 			)
 		);
 
