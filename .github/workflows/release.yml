@@ -39,22 +39,22 @@ jobs:
           rm -rf build optinotify.zip
           mkdir -p build/optinotify
           rsync -a \
-            --exclude='.git' \
-            --exclude='.github' \
-            --exclude='tests' \
-            --exclude='docs' \
-            --exclude='node_modules' \
-            --exclude='assets/src' \
-            --exclude='phpcs.xml.dist' \
-            --exclude='phpunit.xml.dist' \
-            --exclude='.superpowers' \
-            --exclude='.gitignore' \
-            --exclude='package.json' \
-            --exclude='package-lock.json' \
-            --exclude='composer.json' \
-            --exclude='composer.lock' \
-            --exclude='phpcs_report.txt' \
-            --exclude='build' \
+            --exclude='/.git' \
+            --exclude='/.github' \
+            --exclude='/tests' \
+            --exclude='/docs' \
+            --exclude='/node_modules' \
+            --exclude='/assets/src' \
+            --exclude='/phpcs.xml.dist' \
+            --exclude='/phpunit.xml.dist' \
+            --exclude='/.superpowers' \
+            --exclude='/.gitignore' \
+            --exclude='/package.json' \
+            --exclude='/package-lock.json' \
+            --exclude='/composer.json' \
+            --exclude='/composer.lock' \
+            --exclude='/phpcs_report.txt' \
+            --exclude='/build' \
             ./ build/optinotify/
           cd build
           zip -r ../optinotify.zip optinotify
