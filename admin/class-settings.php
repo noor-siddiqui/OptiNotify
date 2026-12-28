@@ -134,7 +134,10 @@ final class Settings {
 		$defaults = Activator::get_default_settings();
 		$existing = get_option( self::OPTION_NAME, array() );
 		$base     = is_array( $existing ) ? array_replace_recursive( $defaults, $existing ) : $defaults;
-		$output   = $base;
+		if ( is_array( $existing ) && array_key_exists( 'topics', $existing ) && is_array( $existing['topics'] ) ) {
+			$base['topics'] = $existing['topics'];
+		}
+		$output = $base;
 
 		if ( isset( $input['firebase_web_config'] ) && is_array( $input['firebase_web_config'] ) ) {
 			$web_out = array();
@@ -335,18 +338,22 @@ final class Settings {
 
 		if ( 'firebase' === $tab && ! self::is_credential_locked() ) {
 			$uploaded_json = self::read_uploaded_service_account();
-			$pasted_json   = isset( $_POST['optinotify_service_account_json'] )
-				// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validated as JSON inside Crypto::save_service_account().
-				? trim( (string) wp_unslash( $_POST['optinotify_service_account_json'] ) )
-				: '';
+			if ( is_wp_error( $uploaded_json ) ) {
+				$error_message = $uploaded_json->get_error_message();
+			} else {
+				$pasted_json = isset( $_POST['optinotify_service_account_json'] )
+					// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validated as JSON inside Crypto::save_service_account().
+					? trim( (string) wp_unslash( $_POST['optinotify_service_account_json'] ) )
+					: '';
 
-			$raw_json = '' !== $uploaded_json ? $uploaded_json : $pasted_json;
-			if ( '' !== $raw_json ) {
-				$saved = Crypto::save_service_account( $raw_json );
-				if ( is_wp_error( $saved ) ) {
-					$error_message = $saved->get_error_message();
-				} else {
-					FCM_V1::clear_token_cache();
+				$raw_json = '' !== $uploaded_json ? $uploaded_json : $pasted_json;
+				if ( '' !== $raw_json ) {
+					$saved = Crypto::save_service_account( $raw_json );
+					if ( is_wp_error( $saved ) ) {
+						$error_message = $saved->get_error_message();
+					} else {
+						FCM_V1::clear_token_cache();
+					}
 				}
 			}
 		}
@@ -440,7 +447,11 @@ final class Settings {
 	public static function get_settings(): array {
 		$defaults = Activator::get_default_settings();
 		$stored   = get_option( self::OPTION_NAME, array() );
-		return is_array( $stored ) ? array_replace_recursive( $defaults, $stored ) : $defaults;
+		$merged   = is_array( $stored ) ? array_replace_recursive( $defaults, $stored ) : $defaults;
+		if ( is_array( $stored ) && array_key_exists( 'topics', $stored ) && is_array( $stored['topics'] ) ) {
+			$merged['topics'] = $stored['topics'];
+		}
+		return $merged;
 	}
 
 	/**
@@ -878,35 +889,71 @@ final class Settings {
 	}
 
 	/**
-	 * Read uploaded Service Account JSON file contents if provided without error.
+	 * Read uploaded Service Account JSON file contents if provided.
 	 *
-	 * @return string File contents or empty string.
+	 * Ignores UPLOAD_ERR_NO_FILE (no file chosen) and returns WP_Error for upload errors,
+	 * empty files, oversized files (> 64 KB), or unreadable/unverified uploads.
+	 *
+	 * @return string|\WP_Error File contents, empty string when no file uploaded, or WP_Error on failure.
 	 */
-	private static function read_uploaded_service_account(): string {
+	public static function read_uploaded_service_account(): string|\WP_Error {
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verified by check_admin_referer() in handle_save().
 		if ( ! isset( $_FILES['optinotify_service_account_file'] ) || ! is_array( $_FILES['optinotify_service_account_file'] ) ) {
 			return '';
 		}
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Nonce verified in handle_save(); validated via upload error/size and JSON parser.
-		$file = $_FILES['optinotify_service_account_file'];
-		if ( empty( $file['tmp_name'] ) || ! isset( $file['error'] ) || UPLOAD_ERR_OK !== (int) $file['error'] ) {
+		$file  = $_FILES['optinotify_service_account_file'];
+		$error = isset( $file['error'] ) ? (int) $file['error'] : UPLOAD_ERR_NO_FILE;
+
+		if ( UPLOAD_ERR_NO_FILE === $error ) {
 			return '';
+		}
+
+		if ( UPLOAD_ERR_OK !== $error ) {
+			return new \WP_Error(
+				'optinotify_upload_failed',
+				sprintf(
+					/* translators: %d: PHP file upload error code. */
+					__( 'Service Account JSON file upload failed (error code %d).', 'optinotify' ),
+					$error
+				)
+			);
 		}
 
 		$size = isset( $file['size'] ) ? (int) $file['size'] : 0;
-		if ( $size <= 0 || $size > 65536 ) {
-			return '';
+		if ( $size <= 0 ) {
+			return new \WP_Error(
+				'optinotify_upload_empty',
+				__( 'Uploaded Service Account JSON file is empty.', 'optinotify' )
+			);
 		}
 
-		$tmp_name = (string) $file['tmp_name'];
-		if ( ! is_uploaded_file( $tmp_name ) ) {
-			return '';
+		if ( $size > 65536 ) {
+			return new \WP_Error(
+				'optinotify_upload_too_large',
+				__( 'Uploaded Service Account JSON file exceeds the 64 KB size limit.', 'optinotify' )
+			);
+		}
+
+		$tmp_name = isset( $file['tmp_name'] ) ? (string) $file['tmp_name'] : '';
+		if ( '' === $tmp_name || ! is_uploaded_file( $tmp_name ) ) {
+			return new \WP_Error(
+				'optinotify_upload_invalid',
+				__( 'Uploaded Service Account JSON file could not be verified.', 'optinotify' )
+			);
 		}
 
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reading uploaded temporary JSON file.
 		$content = file_get_contents( $tmp_name );
-		return false !== $content ? trim( $content ) : '';
+		if ( false === $content ) {
+			return new \WP_Error(
+				'optinotify_upload_unreadable',
+				__( 'Uploaded Service Account JSON file could not be read.', 'optinotify' )
+			);
+		}
+
+		return trim( $content );
 	}
 
 	/**

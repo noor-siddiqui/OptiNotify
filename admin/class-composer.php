@@ -227,6 +227,23 @@ final class Composer {
 			: array();
 
 		$scheduled_input = isset( $_POST['scheduled_at'] ) ? sanitize_text_field( wp_unslash( (string) $_POST['scheduled_at'] ) ) : '';
+		$scheduled_utc   = null;
+
+		if ( 'schedule' === $action ) {
+			$scheduled_utc = self::normalize_scheduled_at( $scheduled_input, true );
+			if ( null === $scheduled_utc ) {
+				set_transient( 'optinotify_admin_error_' . get_current_user_id(), __( 'Please choose a valid future schedule date and time (UTC).', 'optinotify' ), 60 );
+				$redirect = add_query_arg(
+					array(
+						'campaign_id'       => $campaign_id > 0 ? $campaign_id : false,
+						'optinotify_notice' => 'error',
+					),
+					$composer_url
+				);
+				wp_safe_redirect( $redirect );
+				exit;
+			}
+		}
 
 		$data = array(
 			'id'            => $campaign_id,
@@ -236,7 +253,7 @@ final class Composer {
 			'target_url'    => isset( $_POST['target_url'] ) ? wp_unslash( (string) $_POST['target_url'] ) : '',
 			'utm_campaign'  => isset( $_POST['utm_campaign'] ) ? wp_unslash( (string) $_POST['utm_campaign'] ) : '',
 			'target_topics' => $raw_topics,
-			'scheduled_at'  => $scheduled_input,
+			'scheduled_at'  => 'schedule' === $action ? $scheduled_utc : $scheduled_input,
 		);
 
 		$saved = self::save_campaign( $data, get_current_user_id() );
@@ -255,15 +272,7 @@ final class Composer {
 
 		$notice = 'draft_saved';
 		if ( 'schedule' === $action ) {
-			$utc = self::normalize_scheduled_at( $scheduled_input );
-			if ( null === $utc ) {
-				set_transient( 'optinotify_admin_error_' . get_current_user_id(), __( 'Please choose a valid future schedule date and time (UTC).', 'optinotify' ), 60 );
-				$notice = 'error';
-			} elseif ( Queue::enqueue_campaign( $saved, $utc ) ) {
-				$notice = 'scheduled';
-			} else {
-				$notice = 'action_failed';
-			}
+			$notice = Queue::enqueue_campaign( $saved, $scheduled_utc ) ? 'scheduled' : 'action_failed';
 		} elseif ( 'send_now' === $action ) {
 			$notice = Queue::enqueue_campaign( $saved, null ) ? 'queued' : 'action_failed';
 		}
@@ -542,10 +551,11 @@ final class Composer {
 	/**
 	 * Normalize a datetime string into UTC `Y-m-d H:i:s` or null.
 	 *
-	 * @param mixed $value Raw datetime string.
+	 * @param mixed $value          Raw datetime string.
+	 * @param bool  $require_future When true, rejects timestamps at or before current UTC time.
 	 * @return string|null
 	 */
-	private static function normalize_scheduled_at( mixed $value ): ?string {
+	public static function normalize_scheduled_at( mixed $value, bool $require_future = false ): ?string {
 		if ( ! is_scalar( $value ) ) {
 			return null;
 		}
@@ -556,6 +566,9 @@ final class Composer {
 		$normalized = str_replace( 'T', ' ', $raw );
 		$timestamp  = strtotime( $normalized . ( str_contains( $normalized, 'Z' ) || str_contains( $normalized, '+' ) ? '' : ' UTC' ) );
 		if ( false === $timestamp ) {
+			return null;
+		}
+		if ( $require_future && $timestamp <= time() ) {
 			return null;
 		}
 		return gmdate( 'Y-m-d H:i:s', $timestamp );

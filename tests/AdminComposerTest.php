@@ -286,4 +286,70 @@ JS;
 		$this->assertFalse( Admin::is_optinotify_screen( 'edit.php' ) );
 		$this->assertFalse( Admin::is_optinotify_screen( 'options-general.php' ) );
 	}
+
+	public function test_deleted_default_topics_do_not_resurrect_on_read_or_save(): void {
+		$stored           = Activator::get_default_settings();
+		$stored['topics'] = array( 'vip' => 'VIP Deals' );
+		$GLOBALS['optinotify_test_options']['optinotify_settings'] = $stored;
+
+		$read = Settings::get_settings();
+		$this->assertSame( array( 'vip' => 'VIP Deals' ), $read['topics'] );
+
+		$sanitized = Settings::sanitize_settings( array( 'batch_size' => 60 ) );
+		$this->assertSame( array( 'vip' => 'VIP Deals' ), $sanitized['topics'] );
+
+		$stored['topics'] = array();
+		$GLOBALS['optinotify_test_options']['optinotify_settings'] = $stored;
+		$this->assertSame( array(), Settings::get_settings()['topics'] );
+		$this->assertSame( array(), Settings::sanitize_settings( array( 'batch_size' => 60 ) )['topics'] );
+	}
+
+	public function test_read_uploaded_service_account_returns_wp_error_on_failure_or_oversize(): void {
+		$original_files = $_FILES;
+
+		try {
+			$_FILES = array();
+			$this->assertSame( '', Settings::read_uploaded_service_account() );
+
+			$_FILES['optinotify_service_account_file'] = array(
+				'name'     => 'none.json',
+				'tmp_name' => '',
+				'error'    => UPLOAD_ERR_NO_FILE,
+				'size'     => 0,
+			);
+			$this->assertSame( '', Settings::read_uploaded_service_account() );
+
+			$_FILES['optinotify_service_account_file'] = array(
+				'name'     => 'broken.json',
+				'tmp_name' => '',
+				'error'    => UPLOAD_ERR_PARTIAL,
+				'size'     => 128,
+			);
+			$upload_err = Settings::read_uploaded_service_account();
+			$this->assertInstanceOf( \WP_Error::class, $upload_err );
+			$this->assertSame( 'optinotify_upload_failed', $upload_err->get_error_code() );
+
+			$_FILES['optinotify_service_account_file'] = array(
+				'name'     => 'huge.json',
+				'tmp_name' => '/tmp/huge.json',
+				'error'    => UPLOAD_ERR_OK,
+				'size'     => 70000,
+			);
+			$size_err = Settings::read_uploaded_service_account();
+			$this->assertInstanceOf( \WP_Error::class, $size_err );
+			$this->assertSame( 'optinotify_upload_too_large', $size_err->get_error_code() );
+		} finally {
+			$_FILES = $original_files;
+		}
+	}
+
+	public function test_normalize_scheduled_at_rejects_past_or_current_when_future_required(): void {
+		$past   = gmdate( 'Y-m-d\TH:i', time() - 3600 );
+		$future = gmdate( 'Y-m-d\TH:i', time() + 7200 );
+
+		$this->assertNotNull( Composer::normalize_scheduled_at( $past, false ) );
+		$this->assertNull( Composer::normalize_scheduled_at( $past, true ) );
+		$this->assertNull( Composer::normalize_scheduled_at( gmdate( 'Y-m-d H:i:s', time() ), true ) );
+		$this->assertSame( gmdate( 'Y-m-d H:i:00', time() + 7200 ), Composer::normalize_scheduled_at( $future, true ) );
+	}
 }
