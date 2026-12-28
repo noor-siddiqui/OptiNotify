@@ -674,3 +674,241 @@ if ( ! function_exists( 'get_query_var' ) ) {
 			: $default_value;
 	}
 }
+
+$GLOBALS['optinotify_test_rest_routes']     = array();
+$GLOBALS['optinotify_test_object_cache']    = array();
+$GLOBALS['optinotify_test_cache_ttls']      = array();
+$GLOBALS['optinotify_test_use_ext_cache']   = false;
+$GLOBALS['optinotify_test_is_ssl']          = false;
+$GLOBALS['optinotify_test_current_user_id'] = 0;
+$GLOBALS['optinotify_test_capabilities']    = array();
+$GLOBALS['optinotify_test_valid_nonces']    = array();
+
+if ( ! class_exists( 'WP_REST_Request' ) ) {
+	class WP_REST_Request {
+		/** @var string */
+		private string $method;
+		/** @var string */
+		private string $route;
+		/** @var array<string, mixed> */
+		private array $params = array();
+		/** @var array<string, string> */
+		private array $headers = array();
+
+		public function __construct( string $method = 'GET', string $route = '' ) {
+			$this->method = strtoupper( $method );
+			$this->route  = $route;
+		}
+
+		public function get_method(): string {
+			return $this->method;
+		}
+
+		public function get_route(): string {
+			return $this->route;
+		}
+
+		public function set_param( string $key, mixed $value ): void {
+			$this->params[ $key ] = $value;
+		}
+
+		public function get_param( string $key ): mixed {
+			return $this->params[ $key ] ?? null;
+		}
+
+		/** @return array<string, mixed> */
+		public function get_params(): array {
+			return $this->params;
+		}
+
+		public function set_header( string $key, string $value ): void {
+			$normalized                   = strtolower( str_replace( '-', '_', $key ) );
+			$this->headers[ $normalized ] = $value;
+		}
+
+		public function get_header( string $key ): ?string {
+			$normalized = strtolower( str_replace( '-', '_', $key ) );
+			return $this->headers[ $normalized ] ?? null;
+		}
+	}
+}
+
+if ( ! class_exists( 'WP_REST_Response' ) ) {
+	class WP_REST_Response {
+		/** @var mixed */
+		private mixed $data;
+		/** @var int */
+		private int $status;
+		/** @var array<string, string> */
+		private array $headers = array();
+
+		public function __construct( mixed $data = null, int $status = 200, array $headers = array() ) {
+			$this->data    = $data;
+			$this->status  = $status;
+			$this->headers = $headers;
+		}
+
+		public function get_data(): mixed {
+			return $this->data;
+		}
+
+		public function get_status(): int {
+			return $this->status;
+		}
+
+		public function set_status( int $status ): void {
+			$this->status = $status;
+		}
+
+		public function header( string $key, string $value, bool $replace = true ): void {
+			if ( ! $replace && isset( $this->headers[ $key ] ) ) {
+				$this->headers[ $key ] .= ', ' . $value;
+				return;
+			}
+			$this->headers[ $key ] = $value;
+		}
+
+		/** @return array<string, string> */
+		public function get_headers(): array {
+			return $this->headers;
+		}
+	}
+}
+
+if ( ! function_exists( 'register_rest_route' ) ) {
+	function register_rest_route( string $route_namespace, string $route, array $args = array(), bool $override = false ): bool {
+		$GLOBALS['optinotify_test_rest_routes'][ $route_namespace ][ $route ] = $args;
+		return true;
+	}
+}
+
+if ( ! function_exists( 'rest_ensure_response' ) ) {
+	function rest_ensure_response( mixed $response ): WP_REST_Response|WP_Error {
+		if ( $response instanceof WP_Error || $response instanceof WP_REST_Response ) {
+			return $response;
+		}
+		return new WP_REST_Response( $response );
+	}
+}
+
+if ( ! function_exists( 'wp_verify_nonce' ) ) {
+	function wp_verify_nonce( string|int $nonce, string|int $action = -1 ): int|false {
+		$nonce_str  = (string) $nonce;
+		$action_str = (string) $action;
+		$valid      = $GLOBALS['optinotify_test_valid_nonces'][ $action_str ] ?? array();
+		if ( in_array( $nonce_str, $valid, true ) ) {
+			return 1;
+		}
+		return false;
+	}
+}
+
+if ( ! function_exists( 'wp_create_nonce' ) ) {
+	function wp_create_nonce( string|int $action = -1 ): string {
+		$action_str = (string) $action;
+		$nonce      = substr( hash( 'sha256', 'optinotify-nonce:' . $action_str ), 0, 10 );
+		if ( ! isset( $GLOBALS['optinotify_test_valid_nonces'][ $action_str ] ) ) {
+			$GLOBALS['optinotify_test_valid_nonces'][ $action_str ] = array();
+		}
+		if ( ! in_array( $nonce, $GLOBALS['optinotify_test_valid_nonces'][ $action_str ], true ) ) {
+			$GLOBALS['optinotify_test_valid_nonces'][ $action_str ][] = $nonce;
+		}
+		return $nonce;
+	}
+}
+
+if ( ! function_exists( 'current_user_can' ) ) {
+	function current_user_can( string $capability, mixed ...$args ): bool {
+		return ! empty( $GLOBALS['optinotify_test_capabilities'][ $capability ] );
+	}
+}
+
+if ( ! function_exists( 'get_current_user_id' ) ) {
+	function get_current_user_id(): int {
+		return (int) ( $GLOBALS['optinotify_test_current_user_id'] ?? 0 );
+	}
+}
+
+if ( ! function_exists( 'is_ssl' ) ) {
+	function is_ssl(): bool {
+		return ! empty( $GLOBALS['optinotify_test_is_ssl'] );
+	}
+}
+
+if ( ! function_exists( 'wp_using_ext_object_cache' ) ) {
+	function wp_using_ext_object_cache( ?bool $using = null ): bool {
+		if ( null !== $using ) {
+			$GLOBALS['optinotify_test_use_ext_cache'] = $using;
+		}
+		return ! empty( $GLOBALS['optinotify_test_use_ext_cache'] );
+	}
+}
+
+if ( ! function_exists( 'wp_cache_get' ) ) {
+	function wp_cache_get( int|string $key, string $group = '', bool $force = false, bool &$found = false ): mixed {
+		$group_key = '' !== $group ? $group : 'default';
+		if ( isset( $GLOBALS['optinotify_test_object_cache'][ $group_key ] ) && array_key_exists( $key, $GLOBALS['optinotify_test_object_cache'][ $group_key ] ) ) {
+			$found = true;
+			return $GLOBALS['optinotify_test_object_cache'][ $group_key ][ $key ];
+		}
+		$found = false;
+		return false;
+	}
+}
+
+if ( ! function_exists( 'wp_cache_set' ) ) {
+	function wp_cache_set( int|string $key, mixed $data, string $group = '', int $expire = 0 ): bool {
+		$group_key = '' !== $group ? $group : 'default';
+		$GLOBALS['optinotify_test_object_cache'][ $group_key ][ $key ] = $data;
+		$GLOBALS['optinotify_test_cache_ttls'][ $group_key ][ $key ]   = $expire;
+		return true;
+	}
+}
+
+if ( ! function_exists( 'wp_cache_delete' ) ) {
+	function wp_cache_delete( int|string $key, string $group = '' ): bool {
+		$group_key = '' !== $group ? $group : 'default';
+		unset( $GLOBALS['optinotify_test_object_cache'][ $group_key ][ $key ] );
+		return true;
+	}
+}
+
+if ( ! function_exists( 'sanitize_text_field' ) ) {
+	function sanitize_text_field( string $str ): string {
+		$filtered = strip_tags( $str );
+		$filtered = preg_replace( '/[\r\n\t ]+/', ' ', $filtered ) ?? $filtered;
+		return trim( $filtered );
+	}
+}
+
+if ( ! function_exists( 'sanitize_textarea_field' ) ) {
+	function sanitize_textarea_field( string $str ): string {
+		return trim( strip_tags( $str ) );
+	}
+}
+
+if ( ! function_exists( 'sanitize_key' ) ) {
+	function sanitize_key( string $key ): string {
+		$key = strtolower( $key );
+		return preg_replace( '/[^a-z0-9_\-]/', '', $key ) ?? '';
+	}
+}
+
+if ( ! function_exists( 'esc_url_raw' ) ) {
+	function esc_url_raw( string $url, ?array $protocols = null ): string {
+		$url = trim( $url );
+		if ( '' === $url ) {
+			return '';
+		}
+		if ( ! preg_match( '#^https?://#i', $url ) ) {
+			return '';
+		}
+		return filter_var( $url, FILTER_SANITIZE_URL ) ?: '';
+	}
+}
+
+if ( ! function_exists( 'absint' ) ) {
+	function absint( mixed $maybeint ): int {
+		return abs( (int) $maybeint );
+	}
+}
