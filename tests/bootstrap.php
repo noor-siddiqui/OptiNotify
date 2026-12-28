@@ -99,7 +99,10 @@ spl_autoload_register(
 $GLOBALS['optinotify_test_options']             = array();
 $GLOBALS['optinotify_test_option_autoloads']    = array();
 $GLOBALS['optinotify_test_fail_update_options'] = array();
-$GLOBALS['optinotify_test_transients']          = array();
+$GLOBALS['optinotify_test_transients']            = array();
+$GLOBALS['optinotify_test_transient_expirations'] = array();
+$GLOBALS['optinotify_test_http_handler']          = null;
+$GLOBALS['optinotify_test_http_requests']         = array();
 $GLOBALS['optinotify_test_hooks']           = array();
 $GLOBALS['optinotify_test_unscheduled']     = array();
 $GLOBALS['optinotify_test_rewrite_flushed'] = false;
@@ -264,15 +267,54 @@ if ( ! function_exists( 'get_transient' ) ) {
 
 if ( ! function_exists( 'set_transient' ) ) {
 	function set_transient( string $transient, mixed $value, int $expiration = 0 ): bool {
-		$GLOBALS['optinotify_test_transients'][ $transient ] = $value;
+		$GLOBALS['optinotify_test_transients'][ $transient ]            = $value;
+		$GLOBALS['optinotify_test_transient_expirations'][ $transient ] = $expiration;
 		return true;
 	}
 }
 
 if ( ! function_exists( 'delete_transient' ) ) {
 	function delete_transient( string $transient ): bool {
-		unset( $GLOBALS['optinotify_test_transients'][ $transient ] );
+		unset(
+			$GLOBALS['optinotify_test_transients'][ $transient ],
+			$GLOBALS['optinotify_test_transient_expirations'][ $transient ]
+		);
 		return true;
+	}
+}
+
+if ( ! function_exists( 'wp_remote_post' ) ) {
+	function wp_remote_post( string $url, array $args = array() ): array|WP_Error {
+		$GLOBALS['optinotify_test_http_requests'][] = array(
+			'method' => 'POST',
+			'url'    => $url,
+			'args'   => $args,
+		);
+
+		$handler = $GLOBALS['optinotify_test_http_handler'] ?? null;
+		if ( is_callable( $handler ) ) {
+			return call_user_func( $handler, $url, $args );
+		}
+
+		return new WP_Error( 'http_request_failed', 'No test HTTP handler registered.' );
+	}
+}
+
+if ( ! function_exists( 'wp_remote_retrieve_response_code' ) ) {
+	function wp_remote_retrieve_response_code( array|WP_Error $response ): int|string {
+		if ( is_wp_error( $response ) || ! isset( $response['response']['code'] ) ) {
+			return '';
+		}
+		return (int) $response['response']['code'];
+	}
+}
+
+if ( ! function_exists( 'wp_remote_retrieve_body' ) ) {
+	function wp_remote_retrieve_body( array|WP_Error $response ): string {
+		if ( is_wp_error( $response ) || ! isset( $response['body'] ) ) {
+			return '';
+		}
+		return (string) $response['body'];
 	}
 }
 
