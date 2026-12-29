@@ -76,6 +76,18 @@ final class SW_Router {
 	}
 
 	/**
+	 * Return the plain-query Service Worker fallback URL (`/?optinotify_sw=1`).
+	 *
+	 * Useful when a web server (e.g. Nginx) intercepts `.js` requests as static 404s
+	 * before they reach WordPress.
+	 *
+	 * @return string
+	 */
+	public static function get_sw_fallback_url(): string {
+		return add_query_arg( self::QUERY_VAR_SW, '1', home_url( '/' ) );
+	}
+
+	/**
 	 * Resolve the public URL for the optional OptiNotify PWA manifest.
 	 *
 	 * @return string
@@ -222,8 +234,8 @@ final class SW_Router {
 	 */
 	public static function disable_canonical_redirect( string|false $redirect_url ): string|false {
 		if (
-			'1' === (string) get_query_var( self::QUERY_VAR_SW, '' )
-			|| '1' === (string) get_query_var( self::QUERY_VAR_MANIFEST, '' )
+			self::matches_endpoint( self::QUERY_VAR_SW, '/optinotify-sw.js' )
+			|| self::matches_endpoint( self::QUERY_VAR_MANIFEST, '/optinotify-manifest.json' )
 		) {
 			return false;
 		}
@@ -237,13 +249,47 @@ final class SW_Router {
 	 * @return void
 	 */
 	public static function maybe_serve_endpoint(): void {
-		if ( '1' === (string) get_query_var( self::QUERY_VAR_SW, '' ) ) {
+		if ( self::matches_endpoint( self::QUERY_VAR_SW, '/optinotify-sw.js' ) ) {
 			self::serve_sw();
 		}
 
-		if ( '1' === (string) get_query_var( self::QUERY_VAR_MANIFEST, '' ) ) {
+		if ( self::matches_endpoint( self::QUERY_VAR_MANIFEST, '/optinotify-manifest.json' ) ) {
 			self::serve_manifest();
 		}
+	}
+
+	/**
+	 * Determine whether the current request targets one of OptiNotify's virtual endpoints,
+	 * even if rewrite rules have not been flushed yet.
+	 *
+	 * @param string $query_var   Custom query variable name.
+	 * @param string $pretty_path Expected endpoint path relative to site root.
+	 * @return bool
+	 */
+	private static function matches_endpoint( string $query_var, string $pretty_path ): bool {
+		if ( '1' === (string) get_query_var( $query_var, '' ) ) {
+			return true;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only public endpoint flag.
+		if ( isset( $_GET[ $query_var ] ) && '1' === (string) wp_unslash( $_GET[ $query_var ] ) ) {
+			return true;
+		}
+
+		if ( isset( $_SERVER['REQUEST_URI'] ) && is_string( $_SERVER['REQUEST_URI'] ) ) {
+			$req_path = wp_parse_url( wp_unslash( $_SERVER['REQUEST_URI'] ), PHP_URL_PATH );
+			if ( is_string( $req_path ) && '' !== $req_path ) {
+				$normalized_req = '/' . ltrim( rtrim( $req_path, '/' ), '/' );
+				$base_path      = rtrim( self::get_sw_scope(), '/' );
+				$expected_path  = $base_path . '/' . ltrim( $pretty_path, '/' );
+
+				if ( $normalized_req === $expected_path ) {
+					return true;
+				}
+			}
+		}
+
+		return false;
 	}
 
 	/**

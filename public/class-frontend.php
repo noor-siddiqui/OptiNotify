@@ -78,18 +78,23 @@ final class Frontend {
 
 		$settings = self::get_settings();
 
+		$css_path = OPTINOTIFY_DIR . 'assets/css/optinotify-public.css';
+		$js_path  = OPTINOTIFY_DIR . 'assets/js/optinotify-client.js';
+		$css_ver  = file_exists( $css_path ) ? OPTINOTIFY_VERSION . '.' . (string) filemtime( $css_path ) : OPTINOTIFY_VERSION;
+		$js_ver   = file_exists( $js_path ) ? OPTINOTIFY_VERSION . '.' . (string) filemtime( $js_path ) : OPTINOTIFY_VERSION;
+
 		wp_enqueue_style(
 			self::STYLE_HANDLE,
 			OPTINOTIFY_URL . 'assets/css/optinotify-public.css',
 			array(),
-			OPTINOTIFY_VERSION
+			$css_ver
 		);
 
 		wp_enqueue_script(
 			self::SCRIPT_HANDLE,
 			OPTINOTIFY_URL . 'assets/js/optinotify-client.js',
 			array(),
-			OPTINOTIFY_VERSION,
+			$js_ver,
 			true
 		);
 
@@ -133,6 +138,7 @@ final class Frontend {
 			),
 			'vapidKey'            => isset( $settings['vapid_public_key'] ) && is_string( $settings['vapid_public_key'] ) ? $settings['vapid_public_key'] : '',
 			'swUrl'               => SW_Router::get_sw_url(),
+			'swFallbackUrl'       => SW_Router::get_sw_fallback_url(),
 			'swScope'             => SW_Router::get_sw_scope(),
 			'rest'                => array(
 				'subscribe'   => rest_url( 'optinotify/v1/subscribe' ),

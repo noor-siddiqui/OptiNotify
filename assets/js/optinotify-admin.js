@@ -347,6 +347,7 @@
 	 */
 	function initTestSend() {
 		const btn = document.getElementById( 'optinotify-send-test' );
+		const useTokenBtn = document.getElementById( 'optinotify-use-browser-token' );
 		const tokenInput = document.getElementById( 'optinotify-test-token' );
 		const status = document.getElementById( 'optinotify-test-status' );
 		const titleInput = document.getElementById( 'optinotify-title' );
@@ -355,6 +356,75 @@
 
 		if ( ! btn || ! tokenInput ) {
 			return;
+		}
+
+		if ( useTokenBtn ) {
+			useTokenBtn.addEventListener( 'click', () => {
+				let storedToken = '';
+				try {
+					storedToken = ( window.localStorage.getItem( 'optinotify_token' ) || '' ).trim();
+				} catch ( e ) {
+					storedToken = '';
+				}
+
+				if ( storedToken ) {
+					tokenInput.value = storedToken;
+					if ( status ) {
+						status.textContent = i18n.tokenFilled || 'Browser FCM token loaded from this device.';
+						status.className = 'optinotify-inline-status is-success';
+					}
+					return;
+				}
+
+				const endpoint = ( cfg.restUrl || '/wp-json/optinotify/v1/' ) + 'my-token';
+				useTokenBtn.disabled = true;
+				if ( status ) {
+					status.textContent =
+						i18n.tokenChecking || 'Checking for your subscribed device token…';
+					status.className = 'optinotify-inline-status';
+				}
+
+				fetch( endpoint, {
+					method: 'GET',
+					credentials: 'same-origin',
+					headers: {
+						Accept: 'application/json',
+						'X-WP-Nonce': cfg.nonce || '',
+					},
+				} )
+					.then( ( res ) =>
+						res.ok ? res.json() : null
+					)
+					.then( ( data ) => {
+						const accountToken =
+							data && typeof data.token === 'string' ? data.token.trim() : '';
+						if ( accountToken ) {
+							tokenInput.value = accountToken;
+							if ( status ) {
+								status.textContent =
+									i18n.tokenFilledAccount ||
+									'Loaded FCM token from your subscribed admin account.';
+								status.className = 'optinotify-inline-status is-success';
+							}
+						} else if ( status ) {
+							status.textContent =
+								i18n.tokenMissing ||
+								'No FCM token found in this browser or your admin account yet. Subscribe on your site frontend first — if you already clicked Allow, open DevTools Console to check for [OptiNotify] errors or run OptiNotify → Diagnostics.';
+							status.className = 'optinotify-inline-status is-error';
+						}
+					} )
+					.catch( () => {
+						if ( status ) {
+							status.textContent =
+								i18n.tokenMissing ||
+								'No FCM token found in this browser or your admin account yet. Subscribe on your site frontend first — if you already clicked Allow, open DevTools Console to check for [OptiNotify] errors or run OptiNotify → Diagnostics.';
+							status.className = 'optinotify-inline-status is-error';
+						}
+					} )
+					.finally( () => {
+						useTokenBtn.disabled = false;
+					} );
+			} );
 		}
 
 		btn.addEventListener( 'click', () => {
@@ -437,7 +507,7 @@
 		} );
 	}
 
-	document.addEventListener( 'DOMContentLoaded', () => {
+	function boot() {
 		initSnippetParser();
 		initColdWarning();
 		initMediaPickers();
@@ -445,5 +515,11 @@
 		initComposerPreviews();
 		initTestSend();
 		initCancelConfirm();
-	} );
+	}
+
+	if ( document.readyState === 'loading' ) {
+		document.addEventListener( 'DOMContentLoaded', boot );
+	} else {
+		boot();
+	}
 } )();

@@ -473,4 +473,33 @@ JS;
 			$_GET = $original_get;
 		}
 	}
+
+	public function test_composer_renders_use_browser_token_button_and_localizes_strings(): void {
+		ob_start();
+		Composer::render_page();
+		$html = (string) ob_get_clean();
+
+		$this->assertStringContainsString( 'id="optinotify-use-browser-token"', $html );
+		$this->assertStringContainsString( 'Use This Browser’s Token', $html );
+
+		Admin::enqueue_assets( 'optinotify_page_optinotify-new-campaign' );
+		$i18n = $GLOBALS['optinotify_test_localized_scripts'][ Admin::SCRIPT_HANDLE ]['optiNotifyAdmin']['i18n'] ?? array();
+
+		$this->assertArrayHasKey( 'tokenFilled', $i18n );
+		$this->assertArrayHasKey( 'tokenMissing', $i18n );
+		$this->assertNotSame( '', $i18n['tokenFilled'] );
+		$this->assertNotSame( '', $i18n['tokenMissing'] );
+	}
+
+	public function test_admin_get_menu_icon_returns_valid_svg_data_uri(): void {
+		$icon = Admin::get_menu_icon();
+
+		$this->assertStringStartsWith( 'data:image/svg+xml;base64,', $icon );
+		$encoded = substr( $icon, strlen( 'data:image/svg+xml;base64,' ) );
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Verifying data URI SVG payload in test.
+		$decoded = base64_decode( $encoded, true );
+		$this->assertIsString( $decoded );
+		$this->assertStringContainsString( '<svg', $decoded );
+		$this->assertStringContainsString( '</svg>', $decoded );
+	}
 }

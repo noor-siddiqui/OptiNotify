@@ -464,6 +464,9 @@ final class Composer {
 						<p class="description"><?php esc_html_e( 'Dispatch the current title, body, and URL directly to a single FCM device token via POST /optinotify/v1/test.', 'optinotify' ); ?></p>
 						<div class="optinotify-test-send-row">
 							<input type="text" id="optinotify-test-token" class="large-text code" placeholder="<?php esc_attr_e( 'Paste FCM device registration token…', 'optinotify' ); ?>" />
+							<button type="button" class="button button-secondary" id="optinotify-use-browser-token">
+								<?php esc_html_e( 'Use This Browser’s Token', 'optinotify' ); ?>
+							</button>
 							<button type="button" class="button button-secondary" id="optinotify-send-test">
 								<?php esc_html_e( 'Send Test', 'optinotify' ); ?>
 							</button>

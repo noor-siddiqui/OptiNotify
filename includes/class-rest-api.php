@@ -280,6 +280,17 @@ final class REST_API {
 				'args'                => array(),
 			)
 		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/my-token',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( __CLASS__, 'handle_my_token' ),
+				'permission_callback' => array( __CLASS__, 'check_test_permission' ),
+				'args'                => array(),
+			)
+		);
 	}
 
 	/**
@@ -974,6 +985,48 @@ final class REST_API {
 			),
 			200
 		);
+		$response->header( 'Cache-Control', 'no-store' );
+
+		return $response;
+	}
+
+	/**
+	 * Handle `GET /wp-json/optinotify/v1/my-token` for admin test-send convenience.
+	 *
+	 * Returns the decrypted FCM token for the current admin user's most recently
+	 * seen active subscription, or an empty string when none exists.
+	 *
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public static function handle_my_token(): \WP_REST_Response|\WP_Error {
+		global $wpdb;
+
+		$user_id = function_exists( 'get_current_user_id' ) ? (int) get_current_user_id() : 0;
+		if ( $user_id <= 0 ) {
+			return new \WP_REST_Response( array( 'token' => '' ), 200 );
+		}
+
+		$table = $wpdb->prefix . 'optinotify_subscribers';
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Admin-only lookup of own latest active subscriber token.
+		$encrypted = $wpdb->get_var(
+			$wpdb->prepare(
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name uses $wpdb->prefix.
+				"SELECT token_encrypted FROM {$table} WHERE user_id = %d AND status = 'active' ORDER BY last_seen_at DESC, id DESC LIMIT 1",
+				$user_id
+			)
+		);
+
+		if ( ! is_string( $encrypted ) || '' === $encrypted ) {
+			return new \WP_REST_Response( array( 'token' => '' ), 200 );
+		}
+
+		$decrypted = Crypto::decrypt( $encrypted );
+		if ( is_wp_error( $decrypted ) ) {
+			return new \WP_REST_Response( array( 'token' => '' ), 200 );
+		}
+
+		$response = new \WP_REST_Response( array( 'token' => $decrypted ), 200 );
 		$response->header( 'Cache-Control', 'no-store' );
 
 		return $response;

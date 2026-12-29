@@ -67,6 +67,34 @@ final class Admin {
 	}
 
 	/**
+	 * Return a base64-encoded monochrome SVG data URI for the admin menu icon.
+	 *
+	 * Falls back to dashicons-megaphone if the bundled SVG cannot be read.
+	 *
+	 * @return string
+	 */
+	public static function get_menu_icon(): string {
+		static $icon_data = null;
+		if ( null !== $icon_data ) {
+			return $icon_data;
+		}
+
+		$icon_path = OPTINOTIFY_DIR . 'assets/img/menu_icon.svg';
+		if ( is_readable( $icon_path ) ) {
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reading local bundled SVG icon for admin menu.
+			$svg = file_get_contents( $icon_path );
+			if ( is_string( $svg ) && '' !== trim( $svg ) ) {
+				// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Required data URI encoding for WordPress menu SVG icon.
+				$icon_data = 'data:image/svg+xml;base64,' . base64_encode( $svg );
+				return $icon_data;
+			}
+		}
+
+		$icon_data = 'dashicons-megaphone';
+		return $icon_data;
+	}
+
+	/**
 	 * Register the top-level OptiNotify menu and all submenus.
 	 *
 	 * @return void
@@ -78,7 +106,7 @@ final class Admin {
 			'manage_options',
 			self::MENU_SLUG,
 			array( __CLASS__, 'render_campaigns_page' ),
-			'dashicons-megaphone',
+			self::get_menu_icon(),
 			56
 		);
 
@@ -176,18 +204,23 @@ final class Admin {
 			wp_enqueue_media();
 		}
 
+		$css_path = OPTINOTIFY_DIR . 'assets/css/optinotify-admin.css';
+		$js_path  = OPTINOTIFY_DIR . 'assets/js/optinotify-admin.js';
+		$css_ver  = file_exists( $css_path ) ? OPTINOTIFY_VERSION . '.' . (string) filemtime( $css_path ) : OPTINOTIFY_VERSION;
+		$js_ver   = file_exists( $js_path ) ? OPTINOTIFY_VERSION . '.' . (string) filemtime( $js_path ) : OPTINOTIFY_VERSION;
+
 		wp_enqueue_style(
 			self::STYLE_HANDLE,
 			OPTINOTIFY_URL . 'assets/css/optinotify-admin.css',
 			array(),
-			OPTINOTIFY_VERSION
+			$css_ver
 		);
 
 		wp_enqueue_script(
 			self::SCRIPT_HANDLE,
 			OPTINOTIFY_URL . 'assets/js/optinotify-admin.js',
 			array(),
-			OPTINOTIFY_VERSION,
+			$js_ver,
 			true
 		);
 
@@ -206,18 +239,22 @@ final class Admin {
 				'siteDomain' => $site_domain,
 				'siteIcon'   => get_site_icon_url( 192 ),
 				'i18n'       => array(
-					'selectImage'      => __( 'Select Image', 'optinotify' ),
-					'useImage'         => __( 'Use This Image', 'optinotify' ),
-					'parsedOk'         => __( 'Firebase Web Config fields populated from snippet.', 'optinotify' ),
-					'parsedEmpty'      => __( 'Could not find apiKey, projectId, messagingSenderId, or appId in the snippet.', 'optinotify' ),
-					'testSending'      => __( 'Sending test notification…', 'optinotify' ),
-					'testSent'         => __( 'Test notification accepted by FCM.', 'optinotify' ),
-					'testError'        => __( 'Failed to send test notification.', 'optinotify' ),
-					'testMissingInput' => __( 'Please enter a device FCM token, title, and body first.', 'optinotify' ),
-					'removeLabel'      => __( 'Remove', 'optinotify' ),
-					'slugPlaceholder'  => __( 'topic_slug', 'optinotify' ),
-					'labelPlaceholder' => __( 'Topic Label', 'optinotify' ),
-					'confirmCancel'    => __( 'Are you sure you want to cancel this campaign?', 'optinotify' ),
+					'selectImage'        => __( 'Select Image', 'optinotify' ),
+					'useImage'           => __( 'Use This Image', 'optinotify' ),
+					'parsedOk'           => __( 'Firebase Web Config fields populated from snippet.', 'optinotify' ),
+					'parsedEmpty'        => __( 'Could not find apiKey, projectId, messagingSenderId, or appId in the snippet.', 'optinotify' ),
+					'testSending'        => __( 'Sending test notification…', 'optinotify' ),
+					'testSent'           => __( 'Test notification accepted by FCM.', 'optinotify' ),
+					'testError'          => __( 'Failed to send test notification.', 'optinotify' ),
+					'testMissingInput'   => __( 'Please enter a device FCM token, title, and body first.', 'optinotify' ),
+					'tokenFilled'        => __( 'Browser FCM token loaded from this device.', 'optinotify' ),
+					'tokenChecking'      => __( 'Checking for your subscribed device token…', 'optinotify' ),
+					'tokenFilledAccount' => __( 'Loaded FCM token from your subscribed admin account.', 'optinotify' ),
+					'tokenMissing'       => __( 'No FCM token found in this browser or your admin account yet. Subscribe on your site frontend first — if you already clicked Allow, open DevTools Console to check for [OptiNotify] errors or run OptiNotify → Diagnostics.', 'optinotify' ),
+					'removeLabel'        => __( 'Remove', 'optinotify' ),
+					'slugPlaceholder'    => __( 'topic_slug', 'optinotify' ),
+					'labelPlaceholder'   => __( 'Topic Label', 'optinotify' ),
+					'confirmCancel'      => __( 'Are you sure you want to cancel this campaign?', 'optinotify' ),
 				),
 			)
 		);

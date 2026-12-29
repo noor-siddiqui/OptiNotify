@@ -177,4 +177,29 @@ final class SwRouterTest extends TestCase {
 		$this->assertTrue( SW_Router::is_manifest_enabled( array( 'enable_manifest' => true ) ) );
 		$this->assertTrue( SW_Router::is_manifest_enabled( array( 'serve_manifest' => true ) ) );
 	}
+
+	public function test_sw_fallback_url_and_request_uri_matching_without_rewrite_flush(): void {
+		$GLOBALS['optinotify_test_home_url'] = 'https://example.test';
+		update_option( 'permalink_structure', '/%postname%/' );
+		$this->assertSame( 'https://example.test/?optinotify_sw=1', SW_Router::get_sw_fallback_url() );
+
+		$original_uri = $_SERVER['REQUEST_URI'] ?? null;
+		try {
+			$GLOBALS['optinotify_test_query_vars'] = array();
+			$_SERVER['REQUEST_URI']                = '/optinotify-sw.js';
+			$this->assertFalse( SW_Router::disable_canonical_redirect( 'https://example.test/optinotify-sw.js/' ) );
+
+			$_SERVER['REQUEST_URI'] = '/some-normal-page/';
+			$this->assertSame(
+				'https://example.test/some-normal-page/',
+				SW_Router::disable_canonical_redirect( 'https://example.test/some-normal-page/' )
+			);
+		} finally {
+			if ( null === $original_uri ) {
+				unset( $_SERVER['REQUEST_URI'] );
+			} else {
+				$_SERVER['REQUEST_URI'] = $original_uri;
+			}
+		}
+	}
 }

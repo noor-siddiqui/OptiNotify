@@ -129,6 +129,7 @@ final class FrontendTest extends TestCase {
 		$this->assertSame( 'optinotify-proj', $cfg['firebase']['projectId'] );
 		$this->assertSame( 'BVapidPublicKey', $cfg['vapidKey'] );
 		$this->assertSame( 'https://example.test/optinotify-sw.js', $cfg['swUrl'] );
+		$this->assertSame( 'https://example.test/?optinotify_sw=1', $cfg['swFallbackUrl'] );
 		$this->assertSame( '/', $cfg['swScope'] );
 		$this->assertSame( 'https://example.test/wp-json/optinotify/v1/subscribe', $cfg['rest']['subscribe'] );
 		$this->assertSame( 'https://example.test/wp-json/optinotify/v1/session', $cfg['rest']['session'] );

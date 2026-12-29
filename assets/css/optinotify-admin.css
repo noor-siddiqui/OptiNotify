@@ -154,9 +154,15 @@
 }
 
 .optinotify-test-send-row {
+	align-items: center;
 	display: flex;
+	flex-wrap: wrap;
 	gap: 8px;
 	margin-top: 8px;
+}
+
+.optinotify-test-send-row input {
+	flex: 1 1 260px;
 }
 
 .optinotify-preview-label {

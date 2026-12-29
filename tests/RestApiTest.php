@@ -48,6 +48,28 @@ final class RestApiTestFakeWPDB extends OptiNotify_Test_WPDB {
 			return null;
 		}
 
+		if ( preg_match( "/SELECT\s+token_encrypted\s+FROM\s+\w+optinotify_subscribers\s+WHERE\s+user_id\s*=\s*(\d+)\s+AND\s+status\s*=\s*'active'/i", $query, $m ) ) {
+			$target_user = (int) $m[1];
+			$matches     = array();
+			foreach ( $this->subscribers as $id => $row ) {
+				if ( (int) ( $row['user_id'] ?? 0 ) === $target_user && 'active' === ( $row['status'] ?? '' ) ) {
+					$row['id'] = $id;
+					$matches[] = $row;
+				}
+			}
+			if ( empty( $matches ) ) {
+				return null;
+			}
+			usort(
+				$matches,
+				static function ( array $a, array $b ): int {
+					$cmp = strcmp( (string) ( $b['last_seen_at'] ?? '' ), (string) ( $a['last_seen_at'] ?? '' ) );
+					return 0 !== $cmp ? $cmp : ( (int) ( $b['id'] ?? 0 ) <=> (int) ( $a['id'] ?? 0 ) );
+				}
+			);
+			return (string) ( $matches[0]['token_encrypted'] ?? '' );
+		}
+
 		return null;
 	}
 
@@ -474,9 +496,10 @@ final class RestApiTest extends TestCase {
 			'/test'        => 'POST',
 			'/recent'      => 'GET',
 			'/session'     => 'GET',
+			'/my-token'    => 'GET',
 		);
 
-		$this->assertCount( 7, $routes );
+		$this->assertCount( 8, $routes );
 		foreach ( $expected as $path => $method ) {
 			$this->assertArrayHasKey( $path, $routes );
 			$this->assertSame( $method, $routes[ $path ]['methods'] );
@@ -765,5 +788,49 @@ final class RestApiTest extends TestCase {
 		$this->assertFalse( REST_API::validate_optional_url( 'ftp://example.test/file' ) );
 		$this->assertFalse( REST_API::validate_optional_url( 'mailto:test@example.test' ) );
 		$this->assertFalse( REST_API::validate_optional_url( 'javascript:alert(1)' ) );
+	}
+
+	public function test_handle_my_token_returns_decrypted_active_user_token_or_empty(): void {
+		$GLOBALS['optinotify_test_current_user_id'] = 0;
+		$guest_res                                  = REST_API::handle_my_token();
+		$this->assertInstanceOf( \WP_REST_Response::class, $guest_res );
+		$this->assertSame( 200, $guest_res->get_status() );
+		$this->assertSame( '', $guest_res->get_data()['token'] );
+
+		$GLOBALS['optinotify_test_current_user_id'] = 42;
+		$empty_res                                  = REST_API::handle_my_token();
+		$this->assertSame( '', $empty_res->get_data()['token'] );
+
+		$older_encrypted  = Crypto::encrypt( 'fcm-token-older' );
+		$latest_encrypted = Crypto::encrypt( 'fcm-token-latest' );
+		$unsub_encrypted  = Crypto::encrypt( 'fcm-token-unsubscribed' );
+		$this->assertIsString( $older_encrypted );
+		$this->assertIsString( $latest_encrypted );
+		$this->assertIsString( $unsub_encrypted );
+
+		$this->wpdb->subscribers = array(
+			1 => array(
+				'user_id'         => 42,
+				'token_encrypted' => $older_encrypted,
+				'status'          => 'active',
+				'last_seen_at'    => '2026-12-28 10:00:00',
+			),
+			2 => array(
+				'user_id'         => 42,
+				'token_encrypted' => $latest_encrypted,
+				'status'          => 'active',
+				'last_seen_at'    => '2026-12-29 06:00:00',
+			),
+			3 => array(
+				'user_id'         => 42,
+				'token_encrypted' => $unsub_encrypted,
+				'status'          => 'unsubscribed',
+				'last_seen_at'    => '2026-12-29 07:00:00',
+			),
+		);
+
+		$found_res = REST_API::handle_my_token();
+		$this->assertSame( 200, $found_res->get_status() );
+		$this->assertSame( 'fcm-token-latest', $found_res->get_data()['token'] );
 	}
 }

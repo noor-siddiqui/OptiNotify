@@ -176,17 +176,70 @@ import { getMessaging, getToken, deleteToken, isSupported } from 'firebase/messa
 		return count;
 	}
 
+	function waitForActiveServiceWorker( registration ) {
+		if ( ! registration || registration.active ) {
+			return Promise.resolve( registration );
+		}
+
+		const worker = registration.installing || registration.waiting;
+		if ( ! worker ) {
+			return Promise.resolve( registration );
+		}
+
+		return new Promise( ( resolve, reject ) => {
+			let settled = false;
+			const timerId = window.setTimeout( () => {
+				if ( ! settled ) {
+					settled = true;
+					resolve( registration );
+				}
+			}, 10000 );
+
+			worker.addEventListener( 'statechange', () => {
+				if ( settled ) {
+					return;
+				}
+				if ( worker.state === 'activated' ) {
+					settled = true;
+					window.clearTimeout( timerId );
+					resolve( registration );
+				} else if ( worker.state === 'redundant' ) {
+					settled = true;
+					window.clearTimeout( timerId );
+					reject( new Error( 'Service worker became redundant before activation' ) );
+				}
+			} );
+		} );
+	}
+
 	async function ensureServiceWorker() {
 		if ( ! ( 'serviceWorker' in navigator ) || ! config.swUrl ) {
 			return null;
 		}
 		if ( ! swRegistrationPromise ) {
-			swRegistrationPromise = navigator.serviceWorker
-				.register( config.swUrl, { scope: config.swScope || '/' } )
-				.catch( ( err ) => {
-					swRegistrationPromise = null;
-					throw err;
-				} );
+			const scope = config.swScope || '/';
+			swRegistrationPromise = ( async () => {
+				let reg;
+				try {
+					reg = await navigator.serviceWorker.register( config.swUrl, { scope } );
+				} catch ( err ) {
+					if ( config.swFallbackUrl && config.swFallbackUrl !== config.swUrl ) {
+						console.warn(
+							'[OptiNotify] Primary SW URL failed, falling back to query endpoint:',
+							err
+						);
+						reg = await navigator.serviceWorker.register( config.swFallbackUrl, {
+							scope,
+						} );
+					} else {
+						throw err;
+					}
+				}
+				return waitForActiveServiceWorker( reg );
+			} )().catch( ( err ) => {
+				swRegistrationPromise = null;
+				throw err;
+			} );
 		}
 		return swRegistrationPromise;
 	}
@@ -729,6 +782,7 @@ import { getMessaging, getToken, deleteToken, isSupported } from 'firebase/messa
 				try {
 					await subscribeFlow( selectedTopics );
 				} catch ( err ) {
+					console.error( '[OptiNotify] Subscription failed:', err );
 					hidePrompt();
 				} finally {
 					allowBtn.disabled = false;
@@ -811,6 +865,16 @@ import { getMessaging, getToken, deleteToken, isSupported } from 'firebase/messa
 			ensureServiceWorker().catch( () => {
 				// Registration failure will be retried on user interaction.
 			} );
+
+			if (
+				'Notification' in window &&
+				Notification.permission === 'granted' &&
+				! storage.get( STORAGE_KEYS.token )
+			) {
+				subscribeFlow( getStoredTopics() ).catch( ( err ) => {
+					console.error( '[OptiNotify] Auto-sync token failed:', err );
+				} );
+			}
 		}
 
 		initPrompt( pageviews );

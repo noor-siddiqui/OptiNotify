@@ -43,6 +43,7 @@ final class Activator {
 		add_option( 'optinotify_settings', self::get_default_settings() );
 		add_option( 'optinotify_delete_on_uninstall', false );
 
+		SW_Router::register_rewrites();
 		flush_rewrite_rules();
 	}
 
