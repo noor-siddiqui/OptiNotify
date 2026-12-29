@@ -8,7 +8,7 @@
 		"build": "esbuild assets/src/client.js --bundle --minify --format=iife --outfile=assets/js/optinotify-client.js && esbuild assets/src/sw.js --bundle --minify --format=iife --outfile=assets/sw/optinotify-sw.js"
 	},
 	"dependencies": {
-		"firebase": "^11.0"
+		"firebase": "^13.5"
 	},
 	"devDependencies": {
 		"esbuild": "^0.24"
