@@ -11,6 +11,6 @@
 		"firebase": "^11.0"
 	},
 	"devDependencies": {
-		"esbuild": "^0.24"
+		"esbuild": "^0.28"
 	}
 }
