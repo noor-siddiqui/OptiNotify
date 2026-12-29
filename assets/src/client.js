@@ -333,11 +333,11 @@ import { getMessaging, getToken, deleteToken, isSupported } from 'firebase/messa
 		if ( ! ( 'Notification' in window ) ) {
 			throw new Error( 'Notifications not supported' );
 		}
-		const messaging = await ensureMessaging();
-		if ( ! messaging ) {
+		if ( ! hasValidFirebaseConfig() ) {
 			throw new Error( 'Messaging unavailable' );
 		}
 
+		// Request permission before any async await so Safari/Firefox preserve the click gesture.
 		const permission =
 			Notification.permission === 'granted'
 				? 'granted'
@@ -346,6 +346,11 @@ import { getMessaging, getToken, deleteToken, isSupported } from 'firebase/messa
 		if ( permission !== 'granted' ) {
 			syncAllWidgets();
 			return { subscribed: false, permission };
+		}
+
+		const messaging = await ensureMessaging();
+		if ( ! messaging ) {
+			throw new Error( 'Messaging unavailable' );
 		}
 
 		const swRegistration = await ensureServiceWorker();
